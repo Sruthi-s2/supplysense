@@ -179,3 +179,41 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# ---------------------------------------------------------------
+# SupplySense additions
+# ---------------------------------------------------------------
+
+# Secrets and local settings (never commit real values)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Datasets and generated data (downloaded by scripts, not committed)
+data/raw/
+data/interim/
+data/processed/
+*.parquet
+*.xes
+*.xes.gz
+
+# ML artefacts
+mlruns/
+mlartifacts/
+models/*.pkl
+models/*.joblib
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+
+# Docker volumes and local infrastructure state
+.docker-data/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
