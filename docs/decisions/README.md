@@ -6,5 +6,6 @@ ADRs are never rewritten. If a decision changes, a new ADR replaces the old one 
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-identity-keycloak-session-jwt.md) | Identity: Keycloak, session cookie in the browser, short-lived JWTs inside | Accepted |
+| [0002](0002-postgresql-main-database.md) | PostgreSQL (with pgvector) as the main database | Accepted |
 
 To add a decision, copy `template.md` to the next number.
