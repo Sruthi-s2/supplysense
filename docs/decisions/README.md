@@ -1,0 +1,10 @@
+# Architecture decision records (ADRs)
+
+An ADR records one important design decision: the context, the options considered, the choice and its consequences.
+ADRs are never rewritten. If a decision changes, a new ADR replaces the old one and the old one is marked "Superseded".
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-identity-keycloak-session-jwt.md) | Identity: Keycloak, session cookie in the browser, short-lived JWTs inside | Accepted |
+
+To add a decision, copy `template.md` to the next number.
