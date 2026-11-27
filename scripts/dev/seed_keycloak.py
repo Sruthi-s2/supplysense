@@ -5,6 +5,7 @@ DEVELOPMENT ONLY. Never run against a shared or cloud environment.
 What it creates
 - Organizations: Ember Roasters, Corner Cup Cafes
 - Users: priya and leo (Ember), maya (Corner Cup), dana (both), sam (platform admin)
+- Client supplysense-dev-cli: a development-only login client used by show_token.py
 
 Business roles per company (owner, AR, AP, ...) are NOT stored in Keycloak (ADR 0003);
 they will live in the SupplySense database. They are printed here only for reference.
@@ -26,6 +27,21 @@ import requests
 KEYCLOAK_URL = "http://localhost:8080"
 REALM = "supplysense"
 ENV_FILE = Path(__file__).resolve().parents[2] / "deploy" / "local" / ".env"
+
+# Development-only client that accepts a username and password directly (password grant).
+# This login style is not safe for production and must never exist in a cloud realm.
+DEV_CLIENT = {
+    "clientId": "supplysense-dev-cli",
+    "name": "SupplySense dev CLI (development only)",
+    "enabled": True,
+    "protocol": "openid-connect",
+    "publicClient": True,
+    "standardFlowEnabled": False,
+    "directAccessGrantsEnabled": True,
+    "implicitFlowEnabled": False,
+    "serviceAccountsEnabled": False,
+    "defaultClientScopes": ["web-origins", "acr", "basic", "profile", "email", "roles", "organization"],
+}
 
 ORGANIZATIONS = [
     {"alias": "ember-roasters", "name": "Ember Roasters", "domain": "ember-roasters.example"},
@@ -160,6 +176,17 @@ class Admin:
             sys.exit(f"Could not add {username} to {org_name}: {response.status_code} {response.text}")
         print(f"  + {username} joined {org_name}")
 
+    # Clients --------------------------------------------------------------
+    def ensure_client(self, client: dict) -> None:
+        existing = self.get("/clients", clientId=client["clientId"])
+        if existing:
+            print(f"  = client {client['clientId']} already exists")
+            return
+        response = self.post("/clients", json=client)
+        if response.status_code != 201:
+            sys.exit(f"Could not create client {client['clientId']}: {response.status_code} {response.text}")
+        print(f"  + client {client['clientId']} (development only)")
+
     def ensure_realm_role(self, user_id: str, username: str, role_name: str) -> None:
         assigned = self.get(f"/users/{user_id}/role-mappings/realm")
         if any(role["name"] == role_name for role in assigned):
@@ -199,6 +226,9 @@ def main() -> None:
             admin.ensure_member(org_ids[alias], names[alias], user_id, username)
         if is_platform_admin:
             admin.ensure_realm_role(user_id, username, "platform-admin")
+
+    print("Development client")
+    admin.ensure_client(DEV_CLIENT)
 
     print("\nDemo users (password: SEED_USER_PASSWORD from .env)")
     for username, _first, _last, email, _orgs, roles, _is_admin in USERS:
