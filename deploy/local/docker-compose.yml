@@ -1,0 +1,69 @@
+# Local infrastructure for SupplySense.
+# Start:  docker compose up -d --build   (run inside deploy/local)
+# Stop:   docker compose down       (data is kept in named volumes)
+# Reset:  docker compose down -v    (deletes all local data)
+
+name: supplysense
+
+services:
+  postgres:
+    # PostgreSQL 16 with pgvector (ADR 0002), plus our first-run setup script baked in
+    build: ./postgres
+    image: supplysense/postgres:local
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    # Cache, browser sessions, rate-limit counters, first version of the event stream
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  keycloak:
+    # Identity provider: OAuth 2.0 / OpenID Connect (ADR 0001)
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mailpit:
+    # Fake email server: catches every email so nothing is really sent
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "1025:1025"   # SMTP: services send email here
+      - "8025:8025"   # Web inbox: http://localhost:8025
+
+volumes:
+  pgdata:
+  redisdata:
