@@ -40,9 +40,10 @@ services:
       retries: 10
 
   keycloak:
-    # Identity provider: OAuth 2.0 / OpenID Connect (ADR 0001)
-    image: quay.io/keycloak/keycloak:26.0
-    command: ["start-dev"]
+    # Identity provider: OAuth 2.0 / OpenID Connect (ADR 0001), with the SupplySense realm built in (ADR 0003)
+    build: ./keycloak
+    image: supplysense/keycloak:local
+    command: ["start-dev", "--import-realm"]
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak

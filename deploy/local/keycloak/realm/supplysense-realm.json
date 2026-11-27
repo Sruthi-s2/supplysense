@@ -1,0 +1,65 @@
+{
+  "realm": "supplysense",
+  "displayName": "SupplySense",
+  "enabled": true,
+  "organizationsEnabled": true,
+
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "sslRequired": "external",
+
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and notUsername",
+
+  "bruteForceProtected": true,
+  "failureFactor": 5,
+  "permanentLockout": false,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+
+  "smtpServer": {
+    "host": "mailpit",
+    "port": "1025",
+    "from": "noreply@supplysense.local",
+    "fromDisplayName": "SupplySense"
+  },
+
+  "roles": {
+    "realm": [
+      {
+        "name": "platform-admin",
+        "description": "SupplySense platform team: onboards companies, manages plans. No access to company business data."
+      }
+    ]
+  },
+
+  "clients": [
+    {
+      "clientId": "supplysense-web",
+      "name": "SupplySense web app",
+      "description": "Browser login through the SupplySense backend (authorization code flow with PKCE).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["http://localhost:8000/*"],
+      "webOrigins": ["http://localhost:8000"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8000/*"
+      },
+      "defaultClientScopes": ["web-origins", "acr", "basic", "profile", "email", "roles", "organization"],
+      "optionalClientScopes": ["offline_access"]
+    }
+  ]
+}

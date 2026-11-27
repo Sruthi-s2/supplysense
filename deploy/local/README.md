@@ -6,7 +6,7 @@ Starts the shared infrastructure SupplySense needs on a developer machine.
 | --- | --- | --- |
 | PostgreSQL 16 + pgvector | Main database (business data, embeddings, audit) | `localhost:5432` |
 | Redis 7 | Cache, sessions, rate limits, event stream | `localhost:6379` |
-| Keycloak 26 | Login and roles (OAuth 2.0 / OpenID Connect) | http://localhost:8080 |
+| Keycloak 26 | Login and organizations (OAuth 2.0 / OpenID Connect), SupplySense realm built in | http://localhost:8080 |
 | Mailpit | Catches all outgoing email | http://localhost:8025 |
 
 ## First run
@@ -37,3 +37,11 @@ docker compose exec postgres psql -U supplysense -d supplysense -c "\dx"
 ```
 
 The output should list the `vector` extension.
+
+## Keycloak realm
+
+The `supplysense` realm is defined in `keycloak/realm/supplysense-realm.json` and imported automatically on startup.
+Keycloak skips the import if the realm already exists, so after changing the file run
+`docker compose down -v` and `docker compose up -d --build` to start fresh.
+
+Admin console for the realm: http://localhost:8080/admin/master/console/#/supplysense
