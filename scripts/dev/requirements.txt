@@ -1,0 +1,2 @@
+# Development-only helper scripts
+requests==2.32.5

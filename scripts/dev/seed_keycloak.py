@@ -1,0 +1,209 @@
+"""Create demo companies (organizations) and users in the local SupplySense realm.
+
+DEVELOPMENT ONLY. Never run against a shared or cloud environment.
+
+What it creates
+- Organizations: Ember Roasters, Corner Cup Cafes
+- Users: priya and leo (Ember), maya (Corner Cup), dana (both), sam (platform admin)
+
+Business roles per company (owner, AR, AP, ...) are NOT stored in Keycloak (ADR 0003);
+they will live in the SupplySense database. They are printed here only for reference.
+
+Safe to run more than once: anything that already exists is left as it is.
+
+Usage (from the repository root, with the local stack running):
+    python scripts/dev/seed_keycloak.py
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import requests
+
+KEYCLOAK_URL = "http://localhost:8080"
+REALM = "supplysense"
+ENV_FILE = Path(__file__).resolve().parents[2] / "deploy" / "local" / ".env"
+
+ORGANIZATIONS = [
+    {"alias": "ember-roasters", "name": "Ember Roasters", "domain": "ember-roasters.example"},
+    {"alias": "corner-cup", "name": "Corner Cup Cafes", "domain": "corner-cup.example"},
+]
+
+# username, first name, last name, email, organizations, reference roles, platform admin?
+USERS = [
+    ("priya", "Priya", "Shah", "priya@ember-roasters.example", ["ember-roasters"], "Ember: owner", False),
+    ("leo", "Leo", "Martin", "leo@ember-roasters.example", ["ember-roasters"], "Ember: accounts receivable", False),
+    ("maya", "Maya", "Lopez", "maya@corner-cup.example", ["corner-cup"], "Corner Cup: accounts payable", False),
+    ("dana", "Dana", "Reed", "dana@books-by-dana.example", ["ember-roasters", "corner-cup"],
+     "Ember: accounts receivable, Corner Cup: accounts payable", False),
+    ("sam", "Sam", "Okafor", "sam@supplysense.example", [], "SupplySense platform admin", True),
+]
+
+
+def read_env(path: Path) -> dict[str, str]:
+    """Read KEY=VALUE lines from the local .env file."""
+    if not path.exists():
+        sys.exit(f"Missing {path}. Copy .env.example to .env first.")
+    values: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        values[key.strip()] = value.strip().strip("'\"")
+    return values
+
+
+def check_password_policy(password: str) -> None:
+    """Match the realm policy: 12+ characters, upper case, lower case, digit."""
+    problems = []
+    if len(password) < 12:
+        problems.append("at least 12 characters")
+    if not re.search(r"[A-Z]", password):
+        problems.append("an upper-case letter")
+    if not re.search(r"[a-z]", password):
+        problems.append("a lower-case letter")
+    if not re.search(r"[0-9]", password):
+        problems.append("a digit")
+    if problems:
+        sys.exit("SEED_USER_PASSWORD needs " + ", ".join(problems) + ".")
+
+
+def admin_token(username: str, password: str) -> str:
+    """Log in to the master realm's admin CLI client and return an access token."""
+    response = requests.post(
+        f"{KEYCLOAK_URL}/realms/master/protocol/openid-connect/token",
+        data={"grant_type": "password", "client_id": "admin-cli", "username": username, "password": password},
+        timeout=10,
+    )
+    if response.status_code != 200:
+        sys.exit(f"Admin login failed ({response.status_code}). Check KEYCLOAK_ADMIN and KEYCLOAK_ADMIN_PASSWORD in .env.")
+    return response.json()["access_token"]
+
+
+class Admin:
+    """Small wrapper around the Keycloak Admin REST API for the SupplySense realm."""
+
+    def __init__(self, token: str) -> None:
+        self.session = requests.Session()
+        self.session.headers["Authorization"] = f"Bearer {token}"
+        self.base = f"{KEYCLOAK_URL}/admin/realms/{REALM}"
+
+    def get(self, path: str, **params):
+        response = self.session.get(self.base + path, params=params, timeout=10)
+        response.raise_for_status()
+        return response.json()
+
+    def post(self, path: str, **kwargs) -> requests.Response:
+        return self.session.post(self.base + path, timeout=10, **kwargs)
+
+    # Organizations -------------------------------------------------------
+    def find_organization(self, alias: str) -> dict | None:
+        for org in self.get("/organizations", search=alias):
+            if org.get("alias") == alias:
+                return org
+        return None
+
+    def ensure_organization(self, alias: str, name: str, domain: str) -> str:
+        org = self.find_organization(alias)
+        if org:
+            print(f"  = organization {name} already exists")
+            return org["id"]
+        response = self.post("/organizations", json={
+            "name": name,
+            "alias": alias,
+            "enabled": True,
+            "domains": [{"name": domain, "verified": False}],
+        })
+        if response.status_code not in (201, 204):
+            sys.exit(f"Could not create organization {name}: {response.status_code} {response.text}")
+        print(f"  + organization {name}")
+        return self.find_organization(alias)["id"]
+
+    # Users ----------------------------------------------------------------
+    def find_user(self, username: str) -> dict | None:
+        users = self.get("/users", username=username, exact="true")
+        return users[0] if users else None
+
+    def ensure_user(self, username: str, first: str, last: str, email: str, password: str) -> str:
+        user = self.find_user(username)
+        if user:
+            print(f"  = user {username} already exists")
+            return user["id"]
+        response = self.post("/users", json={
+            "username": username,
+            "firstName": first,
+            "lastName": last,
+            "email": email,
+            "emailVerified": True,
+            "enabled": True,
+            # Not temporary: demo users must be able to log in straight away in development.
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        })
+        if response.status_code != 201:
+            sys.exit(f"Could not create user {username}: {response.status_code} {response.text}")
+        print(f"  + user {username}")
+        return self.find_user(username)["id"]
+
+    def ensure_member(self, org_id: str, org_name: str, user_id: str, username: str) -> None:
+        members = self.get(f"/organizations/{org_id}/members")
+        if any(member.get("id") == user_id for member in members):
+            print(f"  = {username} is already a member of {org_name}")
+            return
+        # This endpoint expects the plain user id as the body, sent as application/json.
+        response = self.post(f"/organizations/{org_id}/members", data=user_id,
+                             headers={"Content-Type": "application/json"})
+        if response.status_code not in (201, 204):
+            sys.exit(f"Could not add {username} to {org_name}: {response.status_code} {response.text}")
+        print(f"  + {username} joined {org_name}")
+
+    def ensure_realm_role(self, user_id: str, username: str, role_name: str) -> None:
+        assigned = self.get(f"/users/{user_id}/role-mappings/realm")
+        if any(role["name"] == role_name for role in assigned):
+            print(f"  = {username} already has role {role_name}")
+            return
+        role = self.get(f"/roles/{role_name}")
+        response = self.post(f"/users/{user_id}/role-mappings/realm", json=[role])
+        if response.status_code != 204:
+            sys.exit(f"Could not give {username} role {role_name}: {response.status_code} {response.text}")
+        print(f"  + {username} given role {role_name}")
+
+
+def main() -> None:
+    env = read_env(ENV_FILE)
+    seed_password = env.get("SEED_USER_PASSWORD")
+    if not seed_password:
+        sys.exit("Add SEED_USER_PASSWORD to deploy/local/.env (see .env.example).")
+    check_password_policy(seed_password)
+
+    try:
+        token = admin_token(env["KEYCLOAK_ADMIN"], env["KEYCLOAK_ADMIN_PASSWORD"])
+    except requests.ConnectionError:
+        sys.exit("Cannot reach Keycloak at http://localhost:8080. Is the local stack running?")
+    admin = Admin(token)
+
+    print("Organizations")
+    org_ids = {}
+    names = {}
+    for org in ORGANIZATIONS:
+        org_ids[org["alias"]] = admin.ensure_organization(org["alias"], org["name"], org["domain"])
+        names[org["alias"]] = org["name"]
+
+    print("Users and memberships")
+    for username, first, last, email, orgs, _roles, is_platform_admin in USERS:
+        user_id = admin.ensure_user(username, first, last, email, seed_password)
+        for alias in orgs:
+            admin.ensure_member(org_ids[alias], names[alias], user_id, username)
+        if is_platform_admin:
+            admin.ensure_realm_role(user_id, username, "platform-admin")
+
+    print("\nDemo users (password: SEED_USER_PASSWORD from .env)")
+    for username, _first, _last, email, _orgs, roles, _is_admin in USERS:
+        print(f"  {username:<6} {email:<32} {roles}")
+
+
+if __name__ == "__main__":
+    main()
