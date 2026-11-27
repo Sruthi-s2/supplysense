@@ -1,6 +1,6 @@
 # Local infrastructure
 
-Starts the shared infrastructure SupplySense needs on a developer machine.
+Starts the shared infrastructure and the SupplySense services on a developer machine.
 
 | Service | What it does | Address |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Starts the shared infrastructure SupplySense needs on a developer machine.
 | Redis 7 | Cache, sessions, rate limits, event stream | `localhost:6379` |
 | Keycloak 26 | Login and organizations (OAuth 2.0 / OpenID Connect), SupplySense realm built in | http://localhost:8080 |
 | Mailpit | Catches all outgoing email | http://localhost:8025 |
+| core-api | SupplySense core API (all business modules) | http://localhost:8001 (docs at `/docs`) |
 
 ## First run
 

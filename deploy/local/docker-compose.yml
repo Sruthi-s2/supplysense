@@ -65,6 +65,23 @@ services:
       - "1025:1025"   # SMTP: services send email here
       - "8025:8025"   # Web inbox: http://localhost:8025
 
+  core-api:
+    # SupplySense core API: every business area as a module (ADR 0004)
+    build: ../../services/core-api
+    image: supplysense/core-api:local
+    environment:
+      CORE_API_ENVIRONMENT: local
+    ports:
+      - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   redisdata:
