@@ -8,5 +8,6 @@ ADRs are never rewritten. If a decision changes, a new ADR replaces the old one 
 | [0001](0001-identity-keycloak-session-jwt.md) | Identity: Keycloak, session cookie in the browser, short-lived JWTs inside | Accepted |
 | [0002](0002-postgresql-main-database.md) | PostgreSQL (with pgvector) as the main database | Accepted |
 | [0003](0003-multi-tenancy-model.md) | Multi-tenancy: Keycloak Organizations and shared tables with row-level security | Accepted |
+| [0004](0004-modular-monolith-with-separate-ai-services.md) | Service structure: a modular core API, with the AI components as separate services | Accepted |
 
 To add a decision, copy `template.md` to the next number.
