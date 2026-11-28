@@ -6,6 +6,8 @@ What it creates
 - Organizations: Ember Roasters, Corner Cup Cafes
 - Users: priya and leo (Ember), maya (Corner Cup), dana (both), sam (platform admin)
 - Client supplysense-dev-cli: a development-only login client used by show_token.py
+- Client supplysense-web: sets its secret (GATEWAY_CLIENT_SECRET from .env) for the gateway
+- Both clients: only the platform-admin realm role may appear in their tokens (no "full scope")
 
 Business roles per company (owner, AR, AP, ...) are NOT stored in Keycloak (ADR 0003);
 they will live in the SupplySense database. They are printed here only for reference.
@@ -40,6 +42,7 @@ DEV_CLIENT = {
     "directAccessGrantsEnabled": True,
     "implicitFlowEnabled": False,
     "serviceAccountsEnabled": False,
+    "fullScopeAllowed": False,
     "defaultClientScopes": ["web-origins", "acr", "basic", "profile", "email", "roles", "organization"],
 }
 
@@ -187,6 +190,48 @@ class Admin:
             sys.exit(f"Could not create client {client['clientId']}: {response.status_code} {response.text}")
         print(f"  + client {client['clientId']} (development only)")
 
+    def find_client(self, client_id: str) -> dict:
+        found = self.get("/clients", clientId=client_id)
+        if not found:
+            sys.exit(f"Client {client_id} not found in the realm.")
+        return found[0]
+
+    def ensure_client_settings(self, client_id: str, **settings) -> None:
+        """Update settings of an existing client (the realm file is only imported into a new realm)."""
+        client = self.find_client(client_id)
+        changed = {key: value for key, value in settings.items() if client.get(key) != value}
+        if not changed:
+            print(f"  = client {client_id} settings already up to date")
+            return
+        response = self.session.put(f"{self.base}/clients/{client['id']}", json={**client, **changed}, timeout=10)
+        if response.status_code != 204:
+            sys.exit(f"Could not update client {client_id}: {response.status_code} {response.text}")
+        print(f"  ~ client {client_id} updated: {', '.join(sorted(changed))}")
+
+    def ensure_client_secret(self, client_id: str, secret: str) -> None:
+        client = self.find_client(client_id)
+        current = self.get(f"/clients/{client['id']}/client-secret").get("value")
+        if current == secret:
+            print(f"  = client {client_id} secret already set")
+            return
+        response = self.session.put(f"{self.base}/clients/{client['id']}", json={**client, "secret": secret}, timeout=10)
+        if response.status_code != 204:
+            sys.exit(f"Could not set the secret of {client_id}: {response.status_code} {response.text}")
+        print(f"  + client {client_id} secret set from .env")
+
+    def ensure_client_realm_role_scope(self, client_id: str, role_name: str) -> None:
+        """Allow a realm role to appear in this client's tokens (needed once full scope is off)."""
+        client = self.find_client(client_id)
+        mapped = self.get(f"/clients/{client['id']}/scope-mappings/realm")
+        if any(role["name"] == role_name for role in mapped):
+            print(f"  = {role_name} already allowed in {client_id} tokens")
+            return
+        role = self.get(f"/roles/{role_name}")
+        response = self.post(f"/clients/{client['id']}/scope-mappings/realm", json=[role])
+        if response.status_code != 204:
+            sys.exit(f"Could not allow {role_name} in {client_id} tokens: {response.status_code} {response.text}")
+        print(f"  + {role_name} allowed in {client_id} tokens")
+
     def ensure_realm_role(self, user_id: str, username: str, role_name: str) -> None:
         assigned = self.get(f"/users/{user_id}/role-mappings/realm")
         if any(role["name"] == role_name for role in assigned):
@@ -229,6 +274,22 @@ def main() -> None:
 
     print("Development client")
     admin.ensure_client(DEV_CLIENT)
+
+    # "Full scope" would put every realm role into tokens; Keycloak 26.8 deprecates it. Allow only platform-admin.
+    print("Client token settings")
+    for client_id in (DEV_CLIENT["clientId"], "supplysense-web"):
+        admin.ensure_client_settings(client_id, fullScopeAllowed=False)
+        admin.ensure_client_realm_role_scope(client_id, "platform-admin")
+    admin.ensure_client_settings(
+        "supplysense-web",
+        redirectUris=["http://localhost:8000/auth/callback"],
+        webOrigins=["http://localhost:8000"],
+    )
+    gateway_secret = env.get("GATEWAY_CLIENT_SECRET")
+    if gateway_secret:
+        admin.ensure_client_secret("supplysense-web", gateway_secret)
+    else:
+        print("  ! GATEWAY_CLIENT_SECRET missing in .env: the gateway cannot log anyone in")
 
     print("\nDemo users (password: SEED_USER_PASSWORD from .env)")
     for username, _first, _last, email, _orgs, roles, _is_admin in USERS:

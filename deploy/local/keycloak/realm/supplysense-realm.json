@@ -39,6 +39,10 @@
     ]
   },
 
+  "scopeMappings": [
+    { "client": "supplysense-web", "roles": ["platform-admin"] }
+  ],
+
   "clients": [
     {
       "clientId": "supplysense-web",
@@ -52,7 +56,8 @@
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["http://localhost:8000/*"],
+      "fullScopeAllowed": false,
+      "redirectUris": ["http://localhost:8000/auth/callback"],
       "webOrigins": ["http://localhost:8000"],
       "attributes": {
         "pkce.code.challenge.method": "S256",

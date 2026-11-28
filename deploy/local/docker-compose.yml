@@ -54,6 +54,10 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
       KC_HEALTH_ENABLED: "true"
+      # Tokens always say "issued by http://localhost:8080", whether Keycloak was reached by the browser
+      # (localhost:8080) or by a service inside Docker (keycloak:8080, "backchannel").
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
     ports:
       - "8080:8080"
     depends_on:
@@ -102,6 +106,33 @@ services:
     depends_on:
       core-api-migrate:
         condition: service_completed_successfully
+
+  gateway:
+    # The web app's single front door: login, session cookie, forwarding to the core API (ADR 0001)
+    build: ../../services/gateway
+    image: supplysense/gateway:local
+    environment:
+      GATEWAY_PUBLIC_URL: http://localhost:8000
+      GATEWAY_WEB_APP_URL: http://localhost:8000
+      GATEWAY_KEYCLOAK_PUBLIC_URL: http://localhost:8080/realms/supplysense
+      GATEWAY_KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/supplysense
+      GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:?Add GATEWAY_CLIENT_SECRET to deploy/local/.env}
+      GATEWAY_REDIS_URL: redis://redis:6379/0
+      GATEWAY_CORE_API_URL: http://core-api:8000
+    ports:
+      - "8000:8000"   # http://localhost:8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      redis:
+        condition: service_healthy
+      core-api:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
 
 volumes:
   pgdata:
