@@ -1,7 +1,7 @@
 """Proves the database itself keeps companies apart (ADR 0003), using the restricted core_app account.
 
-Test data mirrors the demo: Ember Roasters (Priya, owner), Corner Cup Cafes (Maya, AP),
-and Dana with a role in each. Everything is rolled back after each test.
+Test data (the "demo" fixture in conftest.py) mirrors the demo companies and people.
+Everything is rolled back after each test.
 """
 
 import uuid
@@ -13,53 +13,6 @@ from sqlalchemy.exc import DBAPIError
 from app.shared.tenancy import set_tenant_context
 
 pytestmark = pytest.mark.db
-
-
-def _insert_company(connection, company_id, alias, name):
-    set_tenant_context(connection, company_id=company_id)
-    connection.execute(
-        text("INSERT INTO companies.companies (id, keycloak_org_id, alias, name) VALUES (:id, :kc, :alias, :name)"),
-        {"id": company_id, "kc": f"kc-{company_id}", "alias": alias, "name": name},
-    )
-
-
-def _insert_user(connection, user_id, name):
-    connection.execute(
-        text("INSERT INTO companies.users (id, email, display_name) VALUES (:id, :email, :name)"),
-        {"id": user_id, "email": f"{name.lower()}-{user_id}@test.example", "name": name},
-    )
-
-
-def _insert_membership(connection, company_id, user_id, role):
-    set_tenant_context(connection, company_id=company_id)
-    connection.execute(
-        text("INSERT INTO companies.memberships (company_id, user_id, role) VALUES (:c, :u, :r)"),
-        {"c": company_id, "u": user_id, "r": role},
-    )
-
-
-@pytest.fixture
-def demo(connection):
-    suffix = uuid.uuid4().hex[:8]  # unique aliases, so tests never clash with real demo data
-    ids = {name: uuid.uuid4() for name in ("ember", "corner", "priya", "maya", "dana")}
-
-    _insert_company(connection, ids["ember"], f"test-ember-{suffix}", "Ember Roasters (test)")
-    _insert_company(connection, ids["corner"], f"test-corner-{suffix}", "Corner Cup Cafes (test)")
-    for person in ("priya", "maya", "dana"):
-        _insert_user(connection, ids[person], person.capitalize())
-
-    _insert_membership(connection, ids["ember"], ids["priya"], "owner")
-    _insert_membership(connection, ids["ember"], ids["dana"], "ar")
-    _insert_membership(connection, ids["corner"], ids["maya"], "ap")
-    _insert_membership(connection, ids["corner"], ids["dana"], "ap")
-
-    set_tenant_context(connection, company_id=ids["corner"])
-    connection.execute(
-        text("INSERT INTO companies.role_settings (company_id, role, setting, value) "
-             "VALUES (:c, 'ap', 'payment_approval_limit', '{\"amount\": 1000}')"),
-        {"c": ids["corner"]},
-    )
-    return ids
 
 
 def _company_ids(connection, table, column="company_id"):

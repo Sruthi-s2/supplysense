@@ -68,6 +68,20 @@ Tests in `tests/db/` talk to the local PostgreSQL as the restricted `core_app` a
 `deploy/local/.env`). Start the local stack first; without it these tests are skipped, not failed.
 Each test runs in a transaction that is rolled back, so the demo data is never changed.
 
+## Token and company checks
+
+`app/shared/auth.py` runs four checks on every request under `/companies/{company_alias}/...`:
+
+| Check | Fails with |
+| --- | --- |
+| 1. Token signed by our Keycloak, not expired, issued to an allowed app | 401 |
+| 2. The company alias in the URL is in the token's `organization` claim | 403 |
+| 3. An active membership in `companies.memberships`, which gives the roles | 403 |
+| 4. `set_tenant_context(company, user)` so row-level security filters every query | - |
+
+Keycloak's public keys (JWKS) are downloaded once and cached, so no call to Keycloak is made per request.
+Tests sign their own tokens with a test key (`tests/tokens.py`), so they do not need Keycloak.
+
 ## Row-level security
 
 Each request tells the database who it is for, for that transaction only (`app/shared/tenancy.py`):

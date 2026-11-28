@@ -14,5 +14,17 @@ class Settings(BaseSettings):
     # Example: postgresql+psycopg://core_app:PASSWORD@postgres:5432/supplysense
     database_url: str = ""
 
+    # Token checks (ADR 0001). The issuer is what Keycloak writes into every token ("iss");
+    # the JWKS address is where the API downloads Keycloak's public keys. Inside Docker the two
+    # differ: tokens say localhost:8080, but the API reaches Keycloak as keycloak:8080.
+    keycloak_issuer: str = "http://localhost:8080/realms/supplysense"
+    keycloak_jwks_url: str = "http://localhost:8080/realms/supplysense/protocol/openid-connect/certs"
+    # Apps (Keycloak clients) whose tokens are accepted, comma separated ("azp" claim).
+    allowed_clients: str = "supplysense-web"
+
+    @property
+    def allowed_client_ids(self) -> frozenset[str]:
+        return frozenset(client.strip() for client in self.allowed_clients.split(",") if client.strip())
+
 
 settings = Settings()

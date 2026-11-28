@@ -1,8 +1,9 @@
 """Database connection for the running API (restricted core_app account)."""
 
+from collections.abc import Iterator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 
 from app.config import settings
 
@@ -28,3 +29,12 @@ def database_is_reachable() -> bool:
         return True
     except Exception:
         return False
+
+
+def get_connection() -> Iterator[Connection]:
+    """FastAPI dependency: one connection and one transaction per request.
+
+    The transaction commits when the request succeeds and rolls back if it fails.
+    """
+    with get_engine().connect() as connection, connection.begin():
+        yield connection

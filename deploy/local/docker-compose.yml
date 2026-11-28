@@ -87,6 +87,11 @@ services:
     environment:
       CORE_API_ENVIRONMENT: local
       CORE_API_DATABASE_URL: postgresql+psycopg://core_app:${CORE_DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Tokens say "issued by localhost:8080"; inside Docker the API fetches Keycloak's keys from keycloak:8080.
+      CORE_API_KEYCLOAK_ISSUER: http://localhost:8080/realms/supplysense
+      CORE_API_KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/supplysense/protocol/openid-connect/certs
+      # supplysense-dev-cli is accepted only locally (scripts/dev/show_token.py); never in the cloud.
+      CORE_API_ALLOWED_CLIENTS: supplysense-web,supplysense-dev-cli
     ports:
       - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
     healthcheck:
