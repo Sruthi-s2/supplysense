@@ -40,6 +40,21 @@ docker compose run --rm core-api-migrate alembic current
 Each module's tables live in the module's own PostgreSQL schema (ADR 0004). Applied migrations are
 recorded in the `core_migrations` schema.
 
+The tables are described twice: in each module's `models.py` (used by the code) and in the migration files
+(used to change the database). To confirm the two agree:
+
+```bash
+docker compose run --rm core-api-migrate alembic check
+```
+
+"No new upgrade operations detected" means they match.
+
+## Modules
+
+| Module | Schema | Tables |
+| --- | --- | --- |
+| companies | `companies` | `companies`, `users`, `memberships`, `role_settings` |
+
 ## Run the tests
 
 From `services/core-api`, in the `supplysense` conda environment:
