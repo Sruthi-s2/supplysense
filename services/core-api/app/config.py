@@ -10,5 +10,9 @@ class Settings(BaseSettings):
     environment: str = "local"  # local, test or cloud
     version: str = "0.1.0"
 
+    # Connection for the running API. Uses the restricted core_app account, never the owner.
+    # Example: postgresql+psycopg://core_app:PASSWORD@postgres:5432/supplysense
+    database_url: str = ""
+
 
 settings = Settings()

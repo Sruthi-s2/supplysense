@@ -6,8 +6,9 @@ One FastAPI application containing every business area as a module ([ADR 0004](.
 app/
   main.py        creates the app and plugs in the routers
   config.py      settings from environment variables (prefix CORE_API_)
-  shared/        generic code used by every module (health check now; tokens, tenant context, database later)
+  shared/        generic code used by every module: health checks, database connection (tokens and tenant context later)
   modules/       business modules, added one at a time
+migrations/      Alembic: numbered database changes (versions/0001_..., 0002_...)
 tests/
 ```
 
@@ -21,6 +22,23 @@ curl http://localhost:8001/health
 ```
 
 Interactive API docs: http://localhost:8001/docs
+
+| Endpoint | Meaning |
+| --- | --- |
+| `/health` | Liveness: the process is up |
+| `/ready` | Readiness: the API can reach the database (503 if not) |
+
+## Database migrations
+
+Migrations run as `core_owner`; the API itself runs as the restricted `core_app` account.
+Docker Compose applies them automatically (`core-api-migrate`). To see the current version:
+
+```bash
+docker compose run --rm core-api-migrate alembic current
+```
+
+Each module's tables live in the module's own PostgreSQL schema (ADR 0004). Applied migrations are
+recorded in the `core_migrations` schema.
 
 ## Run the tests
 

@@ -8,6 +8,7 @@ Starts the shared infrastructure and the SupplySense services on a developer mac
 | Redis 7 | Cache, sessions, rate limits, event stream | `localhost:6379` |
 | Keycloak 26 | Login and organizations (OAuth 2.0 / OpenID Connect), SupplySense realm built in | http://localhost:8080 |
 | Mailpit | Catches all outgoing email | http://localhost:8025 |
+| core-api-migrate | Applies the core API's database migrations, then exits | - |
 | core-api | SupplySense core API (all business modules) | http://localhost:8001 (docs at `/docs`) |
 
 ## First run
@@ -38,6 +39,25 @@ docker compose exec postgres psql -U supplysense -d supplysense -c "\dx"
 ```
 
 The output should list the `vector` extension.
+
+## Core API database accounts
+
+The first time the database volume is created, `postgres/init/02-core-api-roles.sh` creates two accounts:
+
+| Account | Used by | Can do |
+| --- | --- | --- |
+| `core_owner` | `core-api-migrate` (Alembic) | Create schemas and tables, change them |
+| `core_app` | `core-api` (the running API) | Read and write rows only; cannot change tables or bypass row-level security |
+
+On every `docker compose up`, `core-api-migrate` applies any new migrations and exits; `core-api` starts only
+after it succeeds. Check the module schemas:
+
+```bash
+docker compose exec postgres psql -U supplysense -d supplysense -c "\dn+"
+```
+
+PostgreSQL runs the `init/` scripts only when its volume is new. After adding or changing a script,
+reset with `docker compose down -v`, start again, and re-run `scripts/dev/seed_keycloak.py`.
 
 ## Keycloak realm
 
