@@ -6,17 +6,28 @@ The browser always talks to the gateway at http://localhost:8000. The gateway ha
 `/api` (core API), and passes every other address to this app. The browser never holds a token, only the
 gateway's session cookie.
 
+Built with **shadcn/ui** components (Radix UI underneath) and **Tailwind CSS**, the stack many modern SaaS
+products use. shadcn/ui components are copied into `src/components/ui/`, so they belong to this repository and
+can be adjusted freely.
+
 ```
 src/
-  main.tsx              starts React with the router
-  App.tsx               signed in or not; which company to open
-  api.ts                calls to the gateway (/auth/session, /api/me, ...)
+  main.tsx                starts React with the router; applies light or dark mode
+  App.tsx                 signed in or not; which company to open
+  api.ts                  calls to the gateway (/auth/session, /api/me, ...)
+  styles.css              Tailwind and the SupplySense theme (colours for light and dark mode)
+  lib/                    small helpers (class names, theme)
+  hooks/                  shared React hooks
   components/
-    SignIn.tsx          sign-in page
-    AppShell.tsx        top bar (company switcher, assistant button, sign out) and module menu
-    CompanyHome.tsx     a company's home page, with the person's roles there
-    NoCompany.tsx       signed in without a company (or platform admin)
-  styles.css
+    ui/                   shadcn/ui building blocks (button, card, sidebar, dropdown menu, sheet, ...)
+    SignIn.tsx            sign-in page
+    AppShell.tsx          sidebar (company switcher, modules, account menu) and top bar
+    CompanySwitcher.tsx   choose which company to work in
+    UserMenu.tsx          account menu: appearance (light, dark, system) and sign out
+    AssistantPanel.tsx    "Ask SupplySense" panel, available on every company screen
+    CompanyHome.tsx       a company's home page: key figures, items needing attention, your access
+    NoCompany.tsx         platform admin home, or a person without a company yet
+    navigation.ts         the module menu, grouped as Buy, Sell, Money and Setup
 ```
 
 ## Run with the local stack

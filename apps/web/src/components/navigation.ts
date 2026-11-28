@@ -1,0 +1,71 @@
+import {
+  ArrowLeftRight,
+  Boxes,
+  FileText,
+  HandCoins,
+  Home,
+  type LucideIcon,
+  MessageSquareWarning,
+  Package,
+  Building2,
+  Sparkles,
+  ShoppingCart,
+  Users,
+} from "lucide-react";
+
+export interface NavItem {
+  title: string;
+  icon: LucideIcon;
+  path?: string; // relative to the company, e.g. "" for home; missing = not built yet
+}
+
+export interface NavGroup {
+  label: string;
+  items: NavItem[];
+}
+
+// The modules, grouped the way a business thinks about them. Items without a path are shown as "Soon".
+export const NAVIGATION: NavGroup[] = [
+  { label: "Overview", items: [{ title: "Home", icon: Home, path: "" }] },
+  {
+    label: "Buy",
+    items: [
+      { title: "Purchase orders", icon: ShoppingCart },
+      { title: "Supplier invoices", icon: FileText },
+    ],
+  },
+  {
+    label: "Sell",
+    items: [
+      { title: "Sales orders", icon: Package },
+      { title: "Customer invoices", icon: FileText },
+    ],
+  },
+  {
+    label: "Money",
+    items: [
+      { title: "Matching", icon: ArrowLeftRight },
+      { title: "Collections", icon: HandCoins },
+      { title: "Disputes", icon: MessageSquareWarning },
+    ],
+  },
+  {
+    label: "Setup",
+    items: [
+      { title: "Partners", icon: Users },
+      { title: "Catalogue & stock", icon: Boxes },
+    ],
+  },
+];
+
+// What a platform admin sees: platform tasks only, never a company's business data.
+export const PLATFORM_NAVIGATION: NavGroup[] = [
+  { label: "Overview", items: [{ title: "Home", icon: Home, path: "" }] },
+  {
+    label: "Platform",
+    items: [
+      { title: "Companies", icon: Building2 },
+      { title: "AI settings", icon: Sparkles },
+    ],
+  },
+];

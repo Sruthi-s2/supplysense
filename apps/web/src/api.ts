@@ -53,6 +53,15 @@ export const api = {
     getJson<{ company: Company; user: User }>(`/api/companies/${encodeURIComponent(alias)}/me`),
 };
 
+export function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]!.toUpperCase())
+    .join("");
+}
+
 export function signIn(returnTo: string = window.location.pathname): void {
   window.location.assign(`/auth/login?next=${encodeURIComponent(returnTo)}`);
 }

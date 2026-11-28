@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router";
 
-import { ApiError, api, lastCompany, type Me } from "./api";
-import { AppShell } from "./components/AppShell";
-import { CompanyHome } from "./components/CompanyHome";
-import { NoCompany } from "./components/NoCompany";
-import { SignIn } from "./components/SignIn";
+import { ApiError, api, lastCompany, type Me } from "@/api";
+import { AppShell } from "@/components/AppShell";
+import { CompanyHome } from "@/components/CompanyHome";
+import { FullPageMessage } from "@/components/FullPageMessage";
+import { NoCompany } from "@/components/NoCompany";
+import { SignIn } from "@/components/SignIn";
 
 type State =
   | { kind: "loading" }
@@ -29,9 +30,9 @@ export function App() {
     })();
   }, []);
 
-  if (state.kind === "loading") return <p className="page-message">Loading…</p>;
+  if (state.kind === "loading") return <FullPageMessage loading />;
   if (state.kind === "signed-out") return <SignIn />;
-  if (state.kind === "error") return <p className="page-message">{state.message}</p>;
+  if (state.kind === "error") return <FullPageMessage message={state.message} />;
 
   const { me } = state;
   const remembered = lastCompany();

@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { App } from "./App";
+import { App } from "@/App";
 
 function mockServer(routes: Record<string, { status?: number; body: unknown }>) {
   vi.stubGlobal(
@@ -32,34 +33,43 @@ const dana = {
   ],
 };
 
+const danaSignedIn = {
+  "/auth/session": { body: { authenticated: true } },
+  "/api/me": { body: dana },
+  "/api/companies/ember-roasters/me": { body: { company: dana.companies[1], user: dana.user } },
+};
+
 afterEach(() => vi.unstubAllGlobals());
 
 describe("App", () => {
   it("shows the sign-in page when there is no session", async () => {
     mockServer({ "/auth/session": { body: { authenticated: false } } });
     renderAt("/");
-    expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /sign in/i })).toBeInTheDocument();
   });
 
   it("opens the company in the address with the person's roles there", async () => {
-    mockServer({
-      "/auth/session": { body: { authenticated: true } },
-      "/api/me": { body: dana },
-      "/api/companies/ember-roasters/me": { body: { company: dana.companies[1], user: dana.user } },
-    });
+    mockServer(danaSignedIn);
     renderAt("/c/ember-roasters");
     expect(await screen.findByRole("heading", { name: "Ember Roasters" })).toBeInTheDocument();
-    expect(screen.getByText("Accounts receivable")).toBeInTheDocument();
-    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
-      "Corner Cup Cafes",
-      "Ember Roasters",
+    expect(screen.getAllByText("Accounts receivable").length).toBeGreaterThan(0);
+  });
+
+  it("lists every company of the person in the company switcher", async () => {
+    mockServer(danaSignedIn);
+    renderAt("/c/ember-roasters");
+    await screen.findByRole("heading", { name: "Ember Roasters" });
+    await userEvent.click(screen.getByRole("button", { name: "Switch company" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "CCCorner Cup Cafes",
+      "EREmber Roasters",
     ]);
   });
 
   it("shows the server's refusal for a company the person does not belong to", async () => {
     mockServer({
-      "/auth/session": { body: { authenticated: true } },
-      "/api/me": { body: dana },
+      ...danaSignedIn,
       "/api/companies/acme/me": { status: 403, body: { detail: "You are not a member of this company" } },
     });
     renderAt("/c/acme");
