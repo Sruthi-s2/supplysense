@@ -6,6 +6,7 @@
     /auth/logout    end the session here and in Keycloak
     /api/...        forwarded to the core API with the session's access token (refreshed when it expires)
     /health         liveness check
+    everything else the web app (React), fetched from the web container
 
 The browser never sees a token: it only holds an HttpOnly session cookie.
 """
@@ -14,11 +15,10 @@ from __future__ import annotations
 
 import secrets
 import time
-from pathlib import Path
 
 import httpx2
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from redis import Redis
 from starlette.concurrency import run_in_threadpool
 
@@ -30,7 +30,10 @@ REFRESH_MARGIN_SECONDS = 30  # refresh the access token when it has less than th
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 FORWARDED_REQUEST_HEADERS = {"accept", "content-type", "accept-language"}
 FORWARDED_RESPONSE_HEADERS = {"content-type", "cache-control"}
-SMOKE_PAGE = Path(__file__).with_name("smoke.html")
+WEB_RESPONSE_HEADERS = {
+    "content-type", "cache-control", "etag", "last-modified",
+    "content-security-policy", "x-content-type-options", "referrer-policy",
+}
 
 
 def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: Keycloak | None = None) -> FastAPI:
@@ -58,11 +61,6 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "gateway"}
-
-    @app.get("/", response_class=HTMLResponse)
-    def smoke_page():
-        """Temporary page to try the login until the React web app replaces it."""
-        return SMOKE_PAGE.read_text()
 
     # Login ---------------------------------------------------------------
     @app.get("/auth/login")
@@ -152,6 +150,21 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
             content=upstream.content,
             status_code=upstream.status_code,
             headers={k: v for k, v in upstream.headers.items() if k.lower() in FORWARDED_RESPONSE_HEADERS},
+        )
+
+    # The web app ----------------------------------------------------------
+    # Registered last, so /auth, /api and /health are matched first. One address for the browser
+    # (localhost:8000) means the session cookie and the pages always share the same origin.
+    @app.get("/{path:path}")
+    def web_app(path: str, request: Request):
+        try:
+            page = http.get(f"{settings.web_url}/{path}", params=list(request.query_params.multi_items()), timeout=10)
+        except httpx2.HTTPError:
+            return JSONResponse({"detail": "Web app not reachable"}, status_code=502)
+        return Response(
+            content=page.content,
+            status_code=page.status_code,
+            headers={k: v for k, v in page.headers.items() if k.lower() in WEB_RESPONSE_HEADERS},
         )
 
     return app

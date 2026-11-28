@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     # The gateway's own address as the browser sees it (Keycloak sends the browser back here).
     public_url: str = "http://localhost:8000"
-    # Where the browser lands after login and logout (the web app; the gateway itself for now).
+    # Where the browser lands after login and logout (the web app, served through the gateway).
     web_app_url: str = "http://localhost:8000"
 
     # Keycloak has two addresses (ADR 0001): the browser uses localhost:8080 for the login page,
@@ -22,6 +22,10 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379/0"
     core_api_url: str = "http://localhost:8001"
+    # The built web app (nginx). Every address that is not /auth, /api or /health is fetched from here.
+    web_url: str = "http://localhost:3000"
+    # Other pages allowed to send changes (comma separated), e.g. the Vite dev server http://localhost:5173.
+    extra_origins: str = ""
 
     # Session cookie. Idle timeout and absolute maximum match the Keycloak realm (30 minutes, 10 hours).
     cookie_name: str = "ss_session"
@@ -35,7 +39,8 @@ class Settings(BaseSettings):
 
     @property
     def allowed_origins(self) -> frozenset[str]:
-        return frozenset({self.public_url, self.web_app_url})
+        extra = {origin.strip() for origin in self.extra_origins.split(",") if origin.strip()}
+        return frozenset({self.public_url, self.web_app_url, *extra})
 
 
 settings = Settings()

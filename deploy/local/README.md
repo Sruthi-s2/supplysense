@@ -8,7 +8,8 @@ Starts the shared infrastructure and the SupplySense services on a developer mac
 | Redis 7 | Cache, sessions, rate limits, event stream | `localhost:6379` |
 | Keycloak 26.8 | Login and organizations (OAuth 2.0 / OpenID Connect), SupplySense realm built in | http://localhost:8080 |
 | Mailpit | Catches all outgoing email | http://localhost:8025 |
-| gateway | Web front door: login, session cookie, forwarding to the core API | http://localhost:8000 |
+| gateway | Web front door: login, session cookie, forwarding to the core API and the web app | http://localhost:8000 |
+| web | The React web app (served through the gateway) | - |
 | core-api-migrate | Applies the core API's database migrations, then exits | - |
 | core-api | SupplySense core API (all business modules) | http://localhost:8001 (docs at `/docs`) |
 

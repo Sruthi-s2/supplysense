@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { Navigate, Route, Routes } from "react-router";
+
+import { ApiError, api, lastCompany, type Me } from "./api";
+import { AppShell } from "./components/AppShell";
+import { CompanyHome } from "./components/CompanyHome";
+import { NoCompany } from "./components/NoCompany";
+import { SignIn } from "./components/SignIn";
+
+type State =
+  | { kind: "loading" }
+  | { kind: "signed-out" }
+  | { kind: "signed-in"; me: Me }
+  | { kind: "error"; message: string };
+
+export function App() {
+  const [state, setState] = useState<State>({ kind: "loading" });
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const session = await api.session();
+        if (!session.authenticated) return setState({ kind: "signed-out" });
+        setState({ kind: "signed-in", me: await api.me() });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) return setState({ kind: "signed-out" });
+        setState({ kind: "error", message: "SupplySense is not reachable right now. Please try again shortly." });
+      }
+    })();
+  }, []);
+
+  if (state.kind === "loading") return <p className="page-message">Loading…</p>;
+  if (state.kind === "signed-out") return <SignIn />;
+  if (state.kind === "error") return <p className="page-message">{state.message}</p>;
+
+  const { me } = state;
+  const remembered = lastCompany();
+  const start = me.companies.find((c) => c.alias === remembered) ?? me.companies[0];
+
+  return (
+    <Routes>
+      <Route element={<AppShell me={me} />}>
+        <Route index element={start ? <Navigate to={`/c/${start.alias}`} replace /> : <NoCompany me={me} />} />
+        <Route path="c/:alias" element={<CompanyHome me={me} />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Route>
+    </Routes>
+  );
+}

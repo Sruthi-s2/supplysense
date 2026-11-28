@@ -6,8 +6,9 @@ The browser holds only an HttpOnly session cookie; tokens stay in Redis on the s
 ```
 Browser ──cookie──▶ gateway ──Bearer token──▶ core-api
                        │
+                       ├── web      (the React app's files)
                        ├── Keycloak (login, token exchange, refresh)
-                       └── Redis   (sessions)
+                       └── Redis    (sessions)
 ```
 
 | Path | What it does |
@@ -17,7 +18,7 @@ Browser ──cookie──▶ gateway ──Bearer token──▶ core-api
 | `GET /auth/session` | `{"authenticated": true/false}` |
 | `POST /auth/logout` | Ends the session; returns Keycloak's logout address for the browser to open |
 | `/api/...` | Forwarded to the core API with the session's access token, refreshed automatically before it expires |
-| `GET /` | Temporary sign-in check page, until the React web app replaces it |
+| everything else | The web app (React), fetched from the `web` container, so pages, `/auth` and `/api` share one address |
 
 ## Protections
 

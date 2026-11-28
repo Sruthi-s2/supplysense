@@ -119,6 +119,8 @@ services:
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:?Add GATEWAY_CLIENT_SECRET to deploy/local/.env}
       GATEWAY_REDIS_URL: redis://redis:6379/0
       GATEWAY_CORE_API_URL: http://core-api:8000
+      GATEWAY_WEB_URL: http://web:80
+      GATEWAY_EXTRA_ORIGINS: http://localhost:5173   # Vite dev server (apps/web, npm run dev)
     ports:
       - "8000:8000"   # http://localhost:8000
     healthcheck:
@@ -133,6 +135,13 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_started
+      web:
+        condition: service_started
+
+  web:
+    # The React web app, built and served as plain files by nginx. Reached through the gateway only.
+    build: ../../apps/web
+    image: supplysense/web:local
 
 volumes:
   pgdata:
