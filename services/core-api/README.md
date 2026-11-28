@@ -63,3 +63,13 @@ From `services/core-api`, in the `supplysense` conda environment:
 pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+Tests in `tests/db/` talk to the local PostgreSQL as the restricted `core_app` account (password taken from
+`deploy/local/.env`). Start the local stack first; without it these tests are skipped, not failed.
+Each test runs in a transaction that is rolled back, so the demo data is never changed.
+
+## Row-level security
+
+Each request tells the database who it is for, for that transaction only (`app/shared/tenancy.py`):
+`app.company_id` (the chosen company) and `app.user_id` (the signed-in person). Policies in migration `0003`
+then filter every query, even one without a `WHERE` clause. With no context set, nothing is visible.
