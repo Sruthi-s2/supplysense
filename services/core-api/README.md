@@ -27,6 +27,8 @@ Interactive API docs: http://localhost:8001/docs
 | --- | --- |
 | `/health` | Liveness: the process is up |
 | `/ready` | Readiness: the API can reach the database (503 if not) |
+| `GET /me` | Who I am, and every company I can work in with my roles (needs a token) |
+| `GET /companies/{company_alias}/me` | My roles in one company (passes all four checks below) |
 
 ## Database migrations
 
@@ -54,6 +56,9 @@ docker compose run --rm core-api-migrate alembic check
 | Module | Schema | Tables |
 | --- | --- | --- |
 | companies | `companies` | `companies`, `users`, `memberships`, `role_settings` |
+
+Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
+`repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.
 
 ## Run the tests
 

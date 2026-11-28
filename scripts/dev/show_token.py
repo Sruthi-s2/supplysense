@@ -60,7 +60,9 @@ def log_in(username: str, password: str) -> str:
                 "client_id": CLIENT_ID,
                 "username": username,
                 "password": password,
-                "scope": "openid organization",
+                # "organization:*" asks for all of the person's organizations. Plain "organization"
+                # leaves the claim out for people in more than one (Keycloak behaviour).
+                "scope": "openid organization:*",
             },
             timeout=10,
         )

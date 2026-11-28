@@ -15,14 +15,19 @@ pip install -r scripts/dev/requirements.txt
 | Script | What it does |
 | --- | --- |
 | `seed_keycloak.py` | Creates the demo organizations (Ember Roasters, Corner Cup Cafes) and users (priya, leo, maya, dana, sam) in the `supplysense` realm. Also creates the dev-only login client `supplysense-dev-cli`. Safe to run more than once. |
+| `seed_core_db.py` | Copies the demo companies and people into the SupplySense database (`companies` schema) and gives them their business roles (priya owner, leo AR, dana AR at Ember and AP at Corner Cup, maya AP). Run after `seed_keycloak.py`. Safe to run more than once. |
+| `call_api.py` | Logs in as a demo user and calls the core API with the token, e.g. `python scripts/dev/call_api.py dana /me`. |
 | `show_token.py` | Logs in as demo users (default: priya and dana) through the dev-only client and prints the claims inside their access tokens, such as `organization` and realm roles. Decodes only; it does not verify the signature. |
 
 Run from the repository root while the local stack is running:
 
 ```bash
 python scripts/dev/seed_keycloak.py
+python scripts/dev/seed_core_db.py
 python scripts/dev/show_token.py            # priya and dana
 python scripts/dev/show_token.py sam leo    # any demo users
+python scripts/dev/call_api.py dana /me
+python scripts/dev/call_api.py priya /companies/ember-roasters/me
 ```
 
 All demo users share the password set as `SEED_USER_PASSWORD` in `deploy/local/.env`.
