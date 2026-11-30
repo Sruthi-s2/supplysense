@@ -67,10 +67,15 @@ docker compose run --rm core-api-migrate alembic check
 | --- | --- | --- |
 | companies | `companies` | `companies`, `users`, `memberships`, `role_settings`, `directory` |
 | partners | `partners` | `partners`, `connection_requests` |
+| purchasing | `purchasing` | `purchase_orders`, `purchase_order_lines`, `goods_receipts`, `goods_receipt_lines`, `document_numbers` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
 and a trigger keeps it in step with `companies.companies`.
+
+In purchasing, database triggers keep two numbers right at all times: a purchase order's `total` (the sum of its
+lines) and each line's `received_quantity` (the sum of what goods receipts recorded). `purchasing.next_number('PO')`
+gives each company its own running numbers per year, such as `PO-2026-0001`, without two users ever getting the same one.
 
 A connection request belongs to two companies, so its row-level security rule is "visible if it is from my
 company or to my company".
