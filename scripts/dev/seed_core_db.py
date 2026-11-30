@@ -1,7 +1,8 @@
-"""Copy the demo companies and people into the SupplySense database, with their business roles.
+"""Copy the demo companies and people into the SupplySense database, with their business roles and partners.
 
 DEVELOPMENT ONLY. Run after seed_keycloak.py: it reads the companies' and people's Keycloak ids,
-then writes companies.companies, companies.users, companies.memberships and companies.role_settings.
+then writes companies.companies, companies.users, companies.memberships, companies.role_settings,
+partners.partners and partners.connection_requests.
 
 It connects as the restricted core_app account, so it goes through row-level security like the API does:
 each company's rows are written with that company set as the context.
@@ -26,6 +27,7 @@ MEMBERSHIPS = [
     ("ember-roasters", "priya", "owner"),
     ("ember-roasters", "leo", "ar"),
     ("ember-roasters", "dana", "ar"),
+    ("corner-cup", "maya", "owner"),
     ("corner-cup", "maya", "ap"),
     ("corner-cup", "dana", "ap"),
 ]
@@ -34,6 +36,21 @@ MEMBERSHIPS = [
 ROLE_SETTINGS = [
     ("ember-roasters", "ar", "credit_note_limit", {"amount": 500, "currency": "USD"}),
     ("corner-cup", "ap", "payment_approval_limit", {"amount": 1000, "currency": "USD"}),
+]
+
+
+# Offline partners: businesses that are not on SupplySense.
+OFFLINE_PARTNERS = [
+    # company, name, customer, supplier, payment terms (days), credit limit, contact email
+    ("ember-roasters", "Highland Coffee Growers", False, True, 45, None, "orders@highland-coffee.example"),
+    ("ember-roasters", "Blue Door Cafe", True, False, 30, 2500, "accounts@bluedoor.example"),
+    ("corner-cup", "Dairy Fresh Co", False, True, 14, None, "billing@dairyfresh.example"),
+]
+
+# Connected companies: (sender, receiver, how the sender sees the receiver: customer, supplier).
+# Ember sells coffee beans to Corner Cup, and buys pastries for its tasting room from Corner Cup.
+CONNECTIONS = [
+    ("ember-roasters", "corner-cup", True, True),
 ]
 
 
@@ -128,7 +145,67 @@ def main() -> None:
             )
             report(cursor, f"{alias} {role}: {setting} = {value}", f"{alias} {role}: {setting} already set")
 
+        print("Offline partners")
+        for alias, name, customer, supplier, terms, credit, email in OFFLINE_PARTNERS:
+            set_context(cursor, company_id=company_ids[alias])
+            cursor.execute(
+                "INSERT INTO partners.partners (company_id, name, is_customer, is_supplier, payment_terms_days, "
+                "credit_limit, contact_email) VALUES (%s, %s, %s, %s, %s, %s, %s) "
+                "ON CONFLICT (company_id, name) DO NOTHING",
+                (company_ids[alias], name, customer, supplier, terms, credit, email),
+            )
+            report(cursor, f"{alias}: {name}", f"{alias}: {name} already exists")
+
+        print("Connected companies")
+        for sender, receiver, as_customer, as_supplier in CONNECTIONS:
+            connect(cursor, company_ids, people, sender, receiver, as_customer, as_supplier)
+
     print("\nsam has no company roles: platform admins manage companies, they do not work inside them.")
+
+
+def company_name(cursor, company_id) -> str:
+    cursor.execute("SELECT name FROM companies.directory WHERE company_id = %s", (company_id,))
+    return cursor.fetchone()[0]
+
+
+def link_partner(cursor, company_id, other_id, other_name, customer, supplier):
+    """The company's partner record for the other company, connected. Reuses a record with the same name."""
+    set_context(cursor, company_id=company_id)
+    cursor.execute(
+        "INSERT INTO partners.partners (company_id, name, is_customer, is_supplier, linked_company_id, "
+        "connection_status) VALUES (%s, %s, %s, %s, %s, 'connected') "
+        "ON CONFLICT (company_id, name) DO UPDATE SET linked_company_id = EXCLUDED.linked_company_id, "
+        "connection_status = 'connected', is_customer = EXCLUDED.is_customer, is_supplier = EXCLUDED.is_supplier, "
+        "status = 'active', updated_at = now() RETURNING id",
+        (company_id, other_name, customer, supplier, other_id),
+    )
+    return cursor.fetchone()[0]
+
+
+def connect(cursor, company_ids, people, sender, receiver, as_customer, as_supplier) -> None:
+    """Connected on both sides, with an accepted request kept as history (like accepting in the app)."""
+    sender_id, receiver_id = company_ids[sender], company_ids[receiver]
+    set_context(cursor, company_id=sender_id)
+    cursor.execute("SELECT 1 FROM partners.connection_requests WHERE from_company_id = %s AND to_company_id = %s "
+                   "AND status = 'accepted'", (sender_id, receiver_id))
+    if cursor.fetchone():
+        print(f"  = {sender} and {receiver} already connected")
+        return
+    cursor.execute("UPDATE partners.connection_requests SET status = 'cancelled', responded_at = now() "
+                   "WHERE from_company_id = %s AND to_company_id = %s AND status = 'pending'", (sender_id, receiver_id))
+
+    sender_partner = link_partner(cursor, sender_id, receiver_id, company_name(cursor, receiver_id),
+                                  as_customer, as_supplier)
+    link_partner(cursor, receiver_id, sender_id, company_name(cursor, sender_id), as_supplier, as_customer)
+
+    owner = next(user for company, user, role in MEMBERSHIPS if company == sender and role == "owner")
+    set_context(cursor, company_id=sender_id)
+    cursor.execute(
+        "INSERT INTO partners.connection_requests (from_company_id, to_company_id, from_partner_id, as_customer, "
+        "as_supplier, status, created_by, responded_at) VALUES (%s, %s, %s, %s, %s, 'accepted', %s, now())",
+        (sender_id, receiver_id, sender_partner, as_customer, as_supplier, people[owner][0]),
+    )
+    print(f"  + {sender} and {receiver} connected")
 
 
 if __name__ == "__main__":
