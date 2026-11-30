@@ -76,6 +76,11 @@ class CompanyContext:
     def has_role(self, *roles: str) -> bool:
         return bool(self.roles.intersection(roles))
 
+    def require_role(self, *roles: str) -> None:
+        """Stop the request with 403 unless the person has one of these roles in this company."""
+        if not self.has_role(*roles):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"This needs one of these roles: {', '.join(roles)}")
+
 
 # Check 1: the token --------------------------------------------------------
 

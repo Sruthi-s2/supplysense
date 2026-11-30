@@ -4,9 +4,11 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.modules.companies.api import router as companies_router
+from app.modules.partners.api import router as partners_router
 from app.shared import health
 
 app = FastAPI(title=settings.app_name, version=settings.version)
 
 app.include_router(health.router)
 app.include_router(companies_router)
+app.include_router(partners_router)

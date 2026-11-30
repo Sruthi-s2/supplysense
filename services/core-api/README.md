@@ -29,6 +29,10 @@ Interactive API docs: http://localhost:8001/docs
 | `/ready` | Readiness: the API can reach the database (503 if not) |
 | `GET /me` | Who I am, and every company I can work in with my roles (needs a token) |
 | `GET /companies/{company_alias}/me` | My roles in one company (passes all four checks below) |
+| `GET /companies/{company_alias}/partners` | The company's partners; `?kind=customer\|supplier`, `?q=` search, `?include_archived=true` |
+| `POST /companies/{company_alias}/partners` | Add an offline partner (owner or admin) |
+| `GET /companies/{company_alias}/partners/{id}` | One partner (404 if it belongs to another company) |
+| `PATCH /companies/{company_alias}/partners/{id}` | Change details, or archive with `{"status": "archived"}` (owner or admin) |
 
 ## Database migrations
 
