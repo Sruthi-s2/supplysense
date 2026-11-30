@@ -32,9 +32,12 @@ export function AppShell({ me }: { me: Me }) {
   const company = me.companies.find((c) => c.alias === alias);
   const groups = me.companies.length > 0 ? NAVIGATION : PLATFORM_NAVIGATION;
   const base = alias ? `/c/${alias}` : "";
-  const pageTitle =
-    groups.flatMap((g) => g.items).find((item) => item.path !== undefined && `${base}${item.path && `/${item.path}`}` === location.pathname)
-      ?.title ?? "Home";
+  // A page belongs to a sidebar item if it is that item's address or below it (a PO's page is under "Purchase orders").
+  const isUnder = (path: string) => {
+    const target = `${base}${path && `/${path}`}` || "/";
+    return location.pathname === target || (path !== "" && location.pathname.startsWith(`${target}/`));
+  };
+  const pageTitle = groups.flatMap((g) => g.items).find((item) => item.path !== undefined && isUnder(item.path))?.title ?? "Home";
 
   return (
     <SidebarProvider>
@@ -59,7 +62,7 @@ export function AppShell({ me }: { me: Me }) {
                       <SidebarMenuButton
                         tooltip={item.title}
                         disabled={!target}
-                        isActive={!!target && location.pathname === target}
+                        isActive={item.path !== undefined && isUnder(item.path)}
                         onClick={() => target && navigate(target)}
                       >
                         <item.icon aria-hidden="true" />

@@ -7,6 +7,9 @@ import { CompanyHome } from "@/components/CompanyHome";
 import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
 import { PartnersPage } from "@/components/partners/PartnersPage";
+import { PurchaseOrderDetail } from "@/components/purchasing/PurchaseOrderDetail";
+import { PurchaseOrderForm } from "@/components/purchasing/PurchaseOrderForm";
+import { PurchaseOrdersPage } from "@/components/purchasing/PurchaseOrdersPage";
 import { SignIn } from "@/components/SignIn";
 
 type State =
@@ -45,6 +48,10 @@ export function App() {
         <Route index element={start ? <Navigate to={`/c/${start.alias}`} replace /> : <NoCompany me={me} />} />
         <Route path="c/:alias" element={<CompanyHome me={me} />} />
         <Route path="c/:alias/partners" element={<PartnersPage />} />
+        <Route path="c/:alias/purchase-orders" element={<PurchaseOrdersPage />} />
+        <Route path="c/:alias/purchase-orders/new" element={<PurchaseOrderForm />} />
+        <Route path="c/:alias/purchase-orders/:id" element={<PurchaseOrderDetail />} />
+        <Route path="c/:alias/purchase-orders/:id/edit" element={<PurchaseOrderForm />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

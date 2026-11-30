@@ -96,6 +96,74 @@ export interface ConnectionRequest {
   created_at: string;
 }
 
+// Purchasing --------------------------------------------------------------------
+
+export type POStatus = "draft" | "pending_approval" | "approved" | "sent" | "partially_received" | "received" | "cancelled";
+
+export interface POLineInput {
+  description: string;
+  quantity: string; // decimals travel as strings so no cents are lost
+  unit: string;
+  unit_price: string;
+}
+
+export interface POLine extends POLineInput {
+  id: string;
+  line_no: number;
+  amount: string;
+  received_quantity: string;
+}
+
+export interface PurchaseOrderInput {
+  partner_id: string;
+  expected_date: string | null;
+  notes: string | null;
+  lines: POLineInput[];
+}
+
+export interface PurchaseOrderSummary {
+  id: string;
+  number: string;
+  partner_id: string;
+  supplier_name: string;
+  status: POStatus;
+  currency: string;
+  order_date: string;
+  expected_date: string | null;
+  total: string;
+  created_at: string;
+}
+
+export interface GoodsReceipt {
+  id: string;
+  number: string;
+  received_date: string;
+  notes: string | null;
+  created_by: string;
+  created_at: string;
+  lines: { purchase_order_line_id: string; quantity: string }[];
+}
+
+export interface PurchaseOrder extends PurchaseOrderSummary {
+  notes: string | null;
+  created_by: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  sent_at: string | null;
+  cancelled_at: string | null;
+  approval_limit: string;
+  lines: POLine[];
+  receipts: GoodsReceipt[];
+}
+
+export interface GoodsReceiptInput {
+  received_date: string | null;
+  notes: string | null;
+  lines: { purchase_order_line_id: string; quantity: string }[];
+}
+
+export type POAction = "submit" | "approve" | "reject" | "send" | "cancel";
+
 const company = (alias: string) => `/api/companies/${encodeURIComponent(alias)}`;
 
 export const api = {
@@ -116,6 +184,17 @@ export const api = {
     request<ConnectionRequest>("POST", `${company(alias)}/connections`, data),
   answer: (alias: string, id: string, action: "accept" | "decline" | "cancel") =>
     request<ConnectionRequest>("POST", `${company(alias)}/connections/${id}/${action}`),
+
+  purchaseOrders: (alias: string) => getJson<PurchaseOrderSummary[]>(`${company(alias)}/purchase-orders`),
+  purchaseOrder: (alias: string, id: string) => getJson<PurchaseOrder>(`${company(alias)}/purchase-orders/${id}`),
+  createPurchaseOrder: (alias: string, data: PurchaseOrderInput) =>
+    request<PurchaseOrder>("POST", `${company(alias)}/purchase-orders`, data),
+  updatePurchaseOrder: (alias: string, id: string, data: PurchaseOrderInput) =>
+    request<PurchaseOrder>("PUT", `${company(alias)}/purchase-orders/${id}`, data),
+  purchaseOrderAction: (alias: string, id: string, action: POAction) =>
+    request<PurchaseOrder>("POST", `${company(alias)}/purchase-orders/${id}/${action}`),
+  receiveGoods: (alias: string, id: string, data: GoodsReceiptInput) =>
+    request<PurchaseOrder>("POST", `${company(alias)}/purchase-orders/${id}/receipts`, data),
 };
 
 export function initials(name: string): string {

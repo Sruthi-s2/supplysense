@@ -54,7 +54,7 @@ ORGANIZATIONS = [
 # username, first name, last name, email, organizations, reference roles, platform admin?
 USERS = [
     ("priya", "Priya", "Shah", "priya@ember-roasters.example", ["ember-roasters"], "Ember: owner", False),
-    ("leo", "Leo", "Martin", "leo@ember-roasters.example", ["ember-roasters"], "Ember: accounts receivable", False),
+    ("leo", "Leo", "Martin", "leo@ember-roasters.example", ["ember-roasters"], "Ember: accounts receivable, buyer", False),
     ("maya", "Maya", "Lopez", "maya@corner-cup.example", ["corner-cup"], "Corner Cup: accounts payable", False),
     ("dana", "Dana", "Reed", "dana@books-by-dana.example", ["ember-roasters", "corner-cup"],
      "Ember: accounts receivable, Corner Cup: accounts payable", False),

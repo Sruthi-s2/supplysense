@@ -2,7 +2,7 @@
 
 DEVELOPMENT ONLY. Run after seed_keycloak.py: it reads the companies' and people's Keycloak ids,
 then writes companies.companies, companies.users, companies.memberships, companies.role_settings,
-partners.partners and partners.connection_requests.
+partners.partners, partners.connection_requests, and demo purchase orders with their deliveries.
 
 It connects as the restricted core_app account, so it goes through row-level security like the API does:
 each company's rows are written with that company set as the context.
@@ -26,6 +26,7 @@ from seed_keycloak import ENV_FILE, ORGANIZATIONS, USERS, Admin, admin_token, re
 MEMBERSHIPS = [
     ("ember-roasters", "priya", "owner"),
     ("ember-roasters", "leo", "ar"),
+    ("ember-roasters", "leo", "buyer"),   # also orders the green beans, so the approval step can be shown
     ("ember-roasters", "dana", "ar"),
     ("corner-cup", "maya", "owner"),
     ("corner-cup", "maya", "ap"),
@@ -36,6 +37,7 @@ MEMBERSHIPS = [
 ROLE_SETTINGS = [
     ("ember-roasters", "ar", "credit_note_limit", {"amount": 500, "currency": "USD"}),
     ("corner-cup", "ap", "payment_approval_limit", {"amount": 1000, "currency": "USD"}),
+    ("ember-roasters", "buyer", "po_approval_limit", {"amount": 1000, "currency": "USD"}),  # the default, made visible
 ]
 
 
@@ -51,6 +53,25 @@ OFFLINE_PARTNERS = [
 # Ember sells coffee beans to Corner Cup, and buys pastries for its tasting room from Corner Cup.
 CONNECTIONS = [
     ("ember-roasters", "corner-cup", True, True),
+]
+
+
+# Demo purchase orders: (company, supplier, buyer, approver, status, days ago, lines, deliveries).
+# A line is (description, quantity, unit, unit price); a delivery lists the quantity per line that arrived.
+# Above 1000 a buyer's order needs the owner's approval, so the big ones show Priya as approver.
+PURCHASE_ORDERS = [
+    ("ember-roasters", "Highland Coffee Growers", "leo", "priya", "received", 40,
+     [("Ethiopia Yirgacheffe green beans", 120, "kg", 9.10)], [[120]]),
+    ("ember-roasters", "Highland Coffee Growers", "leo", "priya", "partially_received", 12,
+     [("Colombia Huila green beans", 100, "kg", 8.25), ("Brazil Santos green beans", 60, "kg", 6.40)], [[100, 0]]),
+    ("ember-roasters", "Highland Coffee Growers", "leo", None, "pending_approval", 2,
+     [("Guatemala Antigua green beans", 200, "kg", 7.80)], []),
+    ("ember-roasters", "Highland Coffee Growers", "leo", None, "draft", 0,
+     [("Kenya AA green beans", 25, "kg", 11.50)], []),
+    ("corner-cup", "Ember Roasters", "maya", "maya", "sent", 3,
+     [("House espresso blend, 1 kg bags", 40, "bag", 18.00), ("Decaf Colombia, 1 kg bags", 10, "bag", 19.50)], []),
+    ("corner-cup", "Dairy Fresh Co", "maya", "maya", "received", 20,
+     [("Whole milk", 300, "l", 1.10), ("Oat milk", 120, "l", 2.40)], [[200, 120], [100, 0]]),
 ]
 
 
@@ -160,6 +181,9 @@ def main() -> None:
         for sender, receiver, as_customer, as_supplier in CONNECTIONS:
             connect(cursor, company_ids, people, sender, receiver, as_customer, as_supplier)
 
+        print("Purchase orders")
+        add_purchase_orders(cursor, company_ids, people)
+
     print("\nsam has no company roles: platform admins manage companies, they do not work inside them.")
 
 
@@ -206,6 +230,63 @@ def connect(cursor, company_ids, people, sender, receiver, as_customer, as_suppl
         (sender_id, receiver_id, sender_partner, as_customer, as_supplier, people[owner][0]),
     )
     print(f"  + {sender} and {receiver} connected")
+
+
+def add_purchase_orders(cursor, company_ids, people) -> None:
+    """Demo orders in every status. A company that already has purchase orders is left alone."""
+    skip = set()
+    for alias in {order[0] for order in PURCHASE_ORDERS}:
+        set_context(cursor, company_id=company_ids[alias])
+        cursor.execute("SELECT count(*) FROM purchasing.purchase_orders")
+        if cursor.fetchone()[0]:
+            skip.add(alias)
+            print(f"  = {alias} already has purchase orders")
+
+    for alias, supplier, buyer, approver, status, days_ago, lines, deliveries in PURCHASE_ORDERS:
+        if alias in skip:
+            continue
+        company_id = company_ids[alias]
+        set_context(cursor, company_id=company_id)
+        cursor.execute("SELECT id, currency FROM partners.partners WHERE name = %s", (supplier,))
+        partner_id, currency = cursor.fetchone()
+        approved = approver is not None
+        sent = status not in ("draft", "pending_approval", "approved")
+        cursor.execute(
+            "INSERT INTO purchasing.purchase_orders (company_id, number, partner_id, supplier_name, status, currency, "
+            "order_date, expected_date, created_by, approved_by, approved_at, sent_at, created_at) "
+            "VALUES (%(c)s, purchasing.next_number('PO'), %(p)s, %(s)s, %(status)s, %(cur)s, "
+            "current_date - %(ago)s::int, current_date - %(ago)s::int + 14, %(buyer)s, %(approver)s, "
+            "CASE WHEN %(approved)s::bool THEN now() - make_interval(days => %(ago)s::int) END, "
+            "CASE WHEN %(sent)s::bool THEN now() - make_interval(days => %(ago)s::int) END, "
+            "now() - make_interval(days => %(ago)s::int)) RETURNING id, number",
+            {"c": company_id, "p": partner_id, "s": supplier, "status": status, "cur": currency, "ago": days_ago,
+             "buyer": people[buyer][0], "approver": people[approver][0] if approved else None,
+             "approved": approved, "sent": sent},
+        )
+        po_id, number = cursor.fetchone()
+        line_ids = []
+        for line_no, (description, quantity, unit, price) in enumerate(lines, start=1):
+            cursor.execute(
+                "INSERT INTO purchasing.purchase_order_lines (company_id, purchase_order_id, line_no, description, "
+                "quantity, unit, unit_price) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                (company_id, po_id, line_no, description, quantity, unit, price),
+            )
+            line_ids.append(cursor.fetchone()[0])
+        for number_of_days, delivery in enumerate(deliveries):
+            cursor.execute(
+                "INSERT INTO purchasing.goods_receipts (company_id, number, purchase_order_id, received_date, created_by) "
+                "VALUES (%s, purchasing.next_number('GR'), %s, current_date - %s::int, %s) RETURNING id",
+                (company_id, po_id, max(days_ago - 7 - number_of_days * 3, 0), people[buyer][0]),
+            )
+            receipt_id = cursor.fetchone()[0]
+            for line_id, quantity in zip(line_ids, delivery):
+                if quantity:
+                    cursor.execute(
+                        "INSERT INTO purchasing.goods_receipt_lines (company_id, goods_receipt_id, purchase_order_line_id, "
+                        "quantity) VALUES (%s, %s, %s, %s)",
+                        (company_id, receipt_id, line_id, quantity),
+                    )
+        print(f"  + {alias}: {number} from {supplier} ({status.replace('_', ' ')})")
 
 
 if __name__ == "__main__":

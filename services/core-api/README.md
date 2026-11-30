@@ -48,6 +48,7 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/purchase-orders/{id}/reject` | Send a waiting order back to draft (owner or admin) |
 | `POST /companies/{company_alias}/purchase-orders/{id}/send` | Mark an approved order as sent to the supplier |
 | `POST /companies/{company_alias}/purchase-orders/{id}/cancel` | Cancel, as long as nothing has been received |
+| `POST /companies/{company_alias}/purchase-orders/{id}/receipts` | Record a delivery (goods receipt `GR-2026-0001`); the PO becomes partially received or received |
 
 ## Database migrations
 

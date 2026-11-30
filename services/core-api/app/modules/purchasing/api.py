@@ -5,7 +5,13 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 
 from app.modules.purchasing import services
-from app.modules.purchasing.schemas import POStatusName, PurchaseOrderIn, PurchaseOrderOut, PurchaseOrderSummary
+from app.modules.purchasing.schemas import (
+    GoodsReceiptIn,
+    POStatusName,
+    PurchaseOrderIn,
+    PurchaseOrderOut,
+    PurchaseOrderSummary,
+)
 from app.shared.auth import CompanyContext, company_context
 
 router = APIRouter(prefix="/companies/{company_alias}/purchase-orders", tags=["purchasing"])
@@ -64,3 +70,9 @@ def send_order(po_id: uuid.UUID, company: CompanyContext = Depends(company_conte
 @router.post("/{po_id}/cancel", response_model=PurchaseOrderOut)
 def cancel_order(po_id: uuid.UUID, company: CompanyContext = Depends(company_context)):
     return services.cancel_order(company, po_id)
+
+
+@router.post("/{po_id}/receipts", response_model=PurchaseOrderOut, status_code=status.HTTP_201_CREATED)
+def receive_goods(po_id: uuid.UUID, data: GoodsReceiptIn, company: CompanyContext = Depends(company_context)):
+    """Record a delivery (a goods receipt) against a sent purchase order."""
+    return services.receive_goods(company, po_id, data)

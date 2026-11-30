@@ -30,7 +30,7 @@ export const NAVIGATION: NavGroup[] = [
   {
     label: "Buy",
     items: [
-      { title: "Purchase orders", icon: ShoppingCart },
+      { title: "Purchase orders", icon: ShoppingCart, path: "purchase-orders" },
       { title: "Supplier invoices", icon: FileText },
     ],
   },

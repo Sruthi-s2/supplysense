@@ -4,7 +4,7 @@ How a purchase order moves:
     draft ──submit──▶ approved                       (total within the approval limit, or owner/admin)
     draft ──submit──▶ pending_approval ──approve──▶ approved
                                         └─reject──▶ draft
-    approved ──send──▶ sent ──(goods receipts)──▶ partially_received ──▶ received
+    approved ──send──▶ sent ──receive──▶ partially_received ──receive──▶ received
     any status before anything is received ──cancel──▶ cancelled
 """
 
@@ -17,10 +17,17 @@ from sqlalchemy import func
 from app.modules.companies.public import role_setting
 from app.modules.partners.public import get_partner
 from app.modules.purchasing import repositories
-from app.modules.purchasing.schemas import LineOut, PurchaseOrderIn, PurchaseOrderOut, PurchaseOrderSummary
+from app.modules.purchasing.schemas import (
+    GoodsReceiptIn,
+    GoodsReceiptOut,
+    LineOut,
+    PurchaseOrderIn,
+    PurchaseOrderOut,
+    PurchaseOrderSummary,
+)
 from app.shared.auth import CompanyContext
 
-CREATE_ROLES = ("buyer", "owner", "admin")     # who can create, edit, submit, send and cancel
+CREATE_ROLES = ("buyer", "owner", "admin")     # who can create, edit, submit, send, cancel and record deliveries
 APPROVE_ROLES = ("owner", "admin")              # who can approve, and who never needs approval
 DEFAULT_APPROVAL_LIMIT = Decimal("1000")        # changeable per company: role setting buyer / po_approval_limit
 
@@ -42,7 +49,17 @@ def get_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
     if order is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Purchase order not found")
     lines = [LineOut.model_validate(line) for line in repositories.get_lines(company.connection, po_id)]
-    return PurchaseOrderOut.model_validate({**order._mapping, "lines": lines, "approval_limit": approval_limit(company)})
+    receipts, receipt_lines = repositories.get_receipts(company.connection, po_id)
+    receipts_out = [
+        GoodsReceiptOut.model_validate({
+            **receipt._mapping,
+            "lines": [line for line in receipt_lines if line.goods_receipt_id == receipt.id],
+        })
+        for receipt in receipts
+    ]
+    return PurchaseOrderOut.model_validate({
+        **order._mapping, "lines": lines, "receipts": receipts_out, "approval_limit": approval_limit(company),
+    })
 
 
 # Creating and editing a draft --------------------------------------------
@@ -135,6 +152,45 @@ def cancel_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
     if any(line.received_quantity > 0 for line in repositories.get_lines(company.connection, po_id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Goods have already been received for this purchase order")
     repositories.update_order(company.connection, po_id, {"status": "cancelled", "cancelled_at": func.now()})
+    return get_order(company, po_id)
+
+
+def receive_goods(company: CompanyContext, po_id: uuid.UUID, data: GoodsReceiptIn) -> PurchaseOrderOut:
+    """Record a delivery. The PO becomes partially_received, or received once every line has fully arrived."""
+    company.require_role(*CREATE_ROLES)
+    _locked(company, po_id, allowed=("sent", "partially_received"), action="received against")
+
+    po_lines = {line.id: line for line in repositories.get_lines(company.connection, po_id)}
+    arriving: dict[uuid.UUID, Decimal] = {}
+    for line in data.lines:
+        if line.purchase_order_line_id not in po_lines:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A delivery line is not on this purchase order")
+        arriving[line.purchase_order_line_id] = arriving.get(line.purchase_order_line_id, Decimal(0)) + line.quantity
+    for line_id, quantity in arriving.items():
+        line = po_lines[line_id]
+        still_open = line.quantity - line.received_quantity
+        if quantity > still_open:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"Line {line.line_no} ({line.description}): only {still_open.normalize():f} {line.unit} still to come",
+            )
+
+    values = {
+        "company_id": company.company_id,
+        "number": repositories.next_number(company.connection, "GR"),
+        "purchase_order_id": po_id,
+        "notes": data.notes,
+        "created_by": company.principal.user_id,
+    }
+    if data.received_date:
+        values["received_date"] = data.received_date
+    repositories.create_receipt(company.connection, values, [
+        {"purchase_order_line_id": line_id, "quantity": quantity} for line_id, quantity in arriving.items()
+    ])
+
+    lines = repositories.get_lines(company.connection, po_id)  # received_quantity is now updated by the trigger
+    complete = all(line.received_quantity >= line.quantity for line in lines)
+    repositories.update_order(company.connection, po_id, {"status": "received" if complete else "partially_received"})
     return get_order(company, po_id)
 
 

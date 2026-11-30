@@ -47,6 +47,38 @@ class LineOut(BaseModel):
     received_quantity: Decimal
 
 
+class ReceiptLineIn(BaseModel):
+    purchase_order_line_id: uuid.UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+
+
+class GoodsReceiptIn(BaseModel):
+    """What arrived in one delivery. Lines that did not arrive are simply left out."""
+
+    received_date: date | None = None  # today if not given
+    notes: str | None = Field(default=None, max_length=1000)
+    lines: list[ReceiptLineIn] = Field(min_length=1, max_length=200)
+
+
+class ReceiptLineOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    purchase_order_line_id: uuid.UUID
+    quantity: Decimal
+
+
+class GoodsReceiptOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    number: str
+    received_date: date
+    notes: str | None
+    created_by: uuid.UUID
+    created_at: datetime
+    lines: list[ReceiptLineOut]
+
+
 class PurchaseOrderSummary(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -71,3 +103,4 @@ class PurchaseOrderOut(PurchaseOrderSummary):
     cancelled_at: datetime | None
     approval_limit: Decimal  # above this, people other than owner or admin need approval
     lines: list[LineOut]
+    receipts: list[GoodsReceiptOut]
