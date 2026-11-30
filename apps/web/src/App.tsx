@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { CompanyHome } from "@/components/CompanyHome";
 import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
+import { PartnersPage } from "@/components/partners/PartnersPage";
 import { SignIn } from "@/components/SignIn";
 
 type State =
@@ -43,6 +44,7 @@ export function App() {
       <Route element={<AppShell me={me} />}>
         <Route index element={start ? <Navigate to={`/c/${start.alias}`} replace /> : <NoCompany me={me} />} />
         <Route path="c/:alias" element={<CompanyHome me={me} />} />
+        <Route path="c/:alias/partners" element={<PartnersPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

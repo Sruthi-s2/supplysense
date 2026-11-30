@@ -32,6 +32,9 @@ export function AppShell({ me }: { me: Me }) {
   const company = me.companies.find((c) => c.alias === alias);
   const groups = me.companies.length > 0 ? NAVIGATION : PLATFORM_NAVIGATION;
   const base = alias ? `/c/${alias}` : "";
+  const pageTitle =
+    groups.flatMap((g) => g.items).find((item) => item.path !== undefined && `${base}${item.path && `/${item.path}`}` === location.pathname)
+      ?.title ?? "Home";
 
   return (
     <SidebarProvider>
@@ -84,7 +87,7 @@ export function AppShell({ me }: { me: Me }) {
           <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">{company?.name ?? (me.platform_admin ? "Platform" : "SupplySense")}</span>
             <span className="text-muted-foreground/50">/</span>
-            <span className="font-medium">Home</span>
+            <span className="font-medium">{pageTitle}</span>
           </nav>
           <div className="ml-auto flex items-center gap-2">
             {me.platform_admin && <Badge variant="secondary">Platform admin</Badge>}

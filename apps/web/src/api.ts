@@ -37,20 +37,85 @@ export class ApiError extends Error {
   }
 }
 
-async function getJson<T>(path: string): Promise<T> {
-  const response = await fetch(path, { headers: { Accept: "application/json" } });
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: { Accept: "application/json", ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
   if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, body.detail ?? response.statusText);
+    const data = await response.json().catch(() => ({}));
+    // FastAPI sends validation problems as a list; show the first message.
+    const detail = Array.isArray(data.detail) ? data.detail[0]?.msg : data.detail;
+    throw new ApiError(response.status, detail ?? response.statusText);
   }
   return response.json() as Promise<T>;
 }
 
+const getJson = <T,>(path: string) => request<T>("GET", path);
+
+// Partners and connections ----------------------------------------------------
+
+export type ConnectionStatus = "offline" | "invited" | "connected";
+
+export interface Partner {
+  id: string;
+  name: string;
+  is_customer: boolean;
+  is_supplier: boolean;
+  connection_status: ConnectionStatus;
+  contact_email: string | null;
+  currency: string;
+  payment_terms_days: number;
+  credit_limit: string | null;
+  status: "active" | "archived";
+}
+
+export interface PartnerInput {
+  name: string;
+  is_customer: boolean;
+  is_supplier: boolean;
+  contact_email: string | null;
+  payment_terms_days: number;
+  credit_limit: string | null;
+}
+
+export interface CompanyCard {
+  alias: string;
+  name: string;
+}
+
+export interface ConnectionRequest {
+  id: string;
+  direction: "incoming" | "outgoing";
+  other_company: CompanyCard;
+  other_is_customer: boolean;
+  other_is_supplier: boolean;
+  status: "pending" | "accepted" | "declined" | "cancelled";
+  message: string | null;
+  created_at: string;
+}
+
+const company = (alias: string) => `/api/companies/${encodeURIComponent(alias)}`;
+
 export const api = {
   session: () => getJson<{ authenticated: boolean }>("/auth/session"),
   me: () => getJson<Me>("/api/me"),
-  myRolesIn: (alias: string) =>
-    getJson<{ company: Company; user: User }>(`/api/companies/${encodeURIComponent(alias)}/me`),
+  myRolesIn: (alias: string) => getJson<{ company: Company; user: User }>(`${company(alias)}/me`),
+
+  partners: (alias: string, includeArchived = false) =>
+    getJson<Partner[]>(`${company(alias)}/partners${includeArchived ? "?include_archived=true" : ""}`),
+  addPartner: (alias: string, data: PartnerInput) => request<Partner>("POST", `${company(alias)}/partners`, data),
+  updatePartner: (alias: string, id: string, data: Partial<PartnerInput> & { status?: "active" | "archived" }) =>
+    request<Partner>("PATCH", `${company(alias)}/partners/${id}`, data),
+
+  findCompany: (alias: string, other: string) =>
+    getJson<CompanyCard>(`${company(alias)}/directory/${encodeURIComponent(other)}`),
+  connections: (alias: string) => getJson<ConnectionRequest[]>(`${company(alias)}/connections`),
+  connect: (alias: string, data: { to_alias: string; as_customer: boolean; as_supplier: boolean; message: string | null }) =>
+    request<ConnectionRequest>("POST", `${company(alias)}/connections`, data),
+  answer: (alias: string, id: string, action: "accept" | "decline" | "cancel") =>
+    request<ConnectionRequest>("POST", `${company(alias)}/connections/${id}/${action}`),
 };
 
 export function initials(name: string): string {
