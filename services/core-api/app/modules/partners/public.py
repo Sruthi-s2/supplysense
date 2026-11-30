@@ -18,16 +18,27 @@ class PartnerSummary:
     payment_terms_days: int
     active: bool
     linked_company_id: uuid.UUID | None
+    connected: bool  # both companies use SupplySense and agreed to connect: documents flow directly
+
+
+_COLUMNS = (Partner.id, Partner.name, Partner.is_customer, Partner.is_supplier, Partner.currency,
+            Partner.payment_terms_days, Partner.status, Partner.linked_company_id, Partner.connection_status)
+
+
+def _summary(row) -> PartnerSummary:
+    return PartnerSummary(row.id, row.name, row.is_customer, row.is_supplier, row.currency, row.payment_terms_days,
+                          row.status == "active", row.linked_company_id, row.connection_status == "connected")
 
 
 def get_partner(connection: Connection, partner_id: uuid.UUID) -> PartnerSummary | None:
     """A partner of the current company (row-level security hides everyone else's)."""
+    row = connection.execute(select(*_COLUMNS).where(Partner.id == partner_id)).first()
+    return _summary(row) if row else None
+
+
+def find_connected_partner(connection: Connection, other_company_id: uuid.UUID) -> PartnerSummary | None:
+    """The current company's connected partner record for another SupplySense company, if there is one."""
     row = connection.execute(
-        select(Partner.id, Partner.name, Partner.is_customer, Partner.is_supplier, Partner.currency,
-               Partner.payment_terms_days, Partner.status, Partner.linked_company_id)
-        .where(Partner.id == partner_id)
+        select(*_COLUMNS).where(Partner.linked_company_id == other_company_id, Partner.connection_status == "connected")
     ).first()
-    if row is None:
-        return None
-    return PartnerSummary(row.id, row.name, row.is_customer, row.is_supplier, row.currency, row.payment_terms_days,
-                          row.status == "active", row.linked_company_id)
+    return _summary(row) if row else None

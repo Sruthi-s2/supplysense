@@ -6,6 +6,10 @@ How a purchase order moves:
                                         └─reject──▶ draft
     approved ──send──▶ sent ──receive──▶ partially_received ──receive──▶ received
     any status before anything is received ──cancel──▶ cancelled
+
+Connected suppliers: sending a PO to a supplier that is connected on SupplySense also creates the supplier's
+incoming sales order (sales/public.py). From then on the PO shows the supplier's progress (supplier_status),
+which the sales module updates. Cancelling such a PO cancels their sales order too, unless it has shipped.
 """
 
 import uuid
@@ -17,6 +21,8 @@ from sqlalchemy import func
 from app.modules.companies.public import role_setting
 from app.modules.partners.public import get_partner
 from app.modules.purchasing import repositories
+from app.modules.sales.public import HandoffRefused, IncomingLine, IncomingOrder, cancel_for_purchase_order, \
+    receive_purchase_order
 from app.modules.purchasing.schemas import (
     GoodsReceiptIn,
     GoodsReceiptOut,
@@ -141,16 +147,39 @@ def reject_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
 
 def send_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
     company.require_role(*CREATE_ROLES)
-    _locked(company, po_id, allowed=("approved",), action="sent")
-    repositories.update_order(company.connection, po_id, {"status": "sent", "sent_at": func.now()})
+    order = _locked(company, po_id, allowed=("approved",), action="sent")
+    values = {"status": "sent", "sent_at": func.now()}
+
+    supplier = get_partner(company.connection, order.partner_id)
+    if supplier is not None and supplier.connected:  # deliver it straight into the supplier's sales orders
+        lines = repositories.get_lines(company.connection, po_id)
+        incoming = IncomingOrder(
+            purchase_order_id=order.id, number=order.number, buyer_company_id=company.company_id,
+            currency=order.currency, expected_date=order.expected_date, notes=order.notes,
+            lines=tuple(IncomingLine(line.id, line.description, line.quantity, line.unit, line.unit_price)
+                        for line in lines),
+        )
+        try:
+            receive_purchase_order(company.connection, supplier.linked_company_id, incoming)
+        except HandoffRefused as refused:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(refused)) from None
+        values.update(supplier_status="new", supplier_status_at=func.now())
+
+    repositories.update_order(company.connection, po_id, values)
     return get_order(company, po_id)
 
 
 def cancel_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
     company.require_role(*CREATE_ROLES)
-    _locked(company, po_id, allowed=("draft", "pending_approval", "approved", "sent"), action="cancelled")
+    order = _locked(company, po_id, allowed=("draft", "pending_approval", "approved", "sent"), action="cancelled")
     if any(line.received_quantity > 0 for line in repositories.get_lines(company.connection, po_id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Goods have already been received for this purchase order")
+    if order.supplier_status is not None:  # a connected supplier has it as a sales order
+        supplier = get_partner(company.connection, order.partner_id)
+        if supplier is not None and supplier.linked_company_id is not None and \
+                not cancel_for_purchase_order(company.connection, supplier.linked_company_id, po_id):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "The supplier has already shipped this order; record the delivery or raise a dispute")
     repositories.update_order(company.connection, po_id, {"status": "cancelled", "cancelled_at": func.now()})
     return get_order(company, po_id)
 

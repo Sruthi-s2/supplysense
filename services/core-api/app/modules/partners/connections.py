@@ -6,8 +6,6 @@ on_behalf_of(), and only as a result of a request both sides can see.
 """
 
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 from fastapi import HTTPException, status
 from sqlalchemy import Connection, func, insert, or_, select, update
@@ -18,22 +16,11 @@ from app.modules.partners.models import ConnectionRequest, Partner
 from app.modules.partners.schemas import CompanyCardOut, ConnectionAccept, ConnectionCreate, ConnectionOut
 from app.modules.partners.services import MANAGE_ROLES
 from app.shared.auth import CompanyContext
-from app.shared.tenancy import current_context, set_tenant_context
+from app.shared.tenancy import on_behalf_of
 
 # Plain rows (column access like request.status), read through the app's connection.
 REQUEST = ConnectionRequest.__table__.c
 PARTNER = Partner.__table__.c
-
-
-@contextmanager
-def on_behalf_of(connection: Connection, company_id: uuid.UUID) -> Iterator[None]:
-    """Temporarily act for the other company of a request, then restore the caller's context."""
-    previous_company, previous_user = current_context(connection)
-    set_tenant_context(connection, company_id=company_id, user_id=previous_user)
-    try:
-        yield
-    finally:
-        set_tenant_context(connection, company_id=previous_company, user_id=previous_user)
 
 
 def _not_found() -> HTTPException:

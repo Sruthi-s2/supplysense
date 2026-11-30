@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { ApiError, api, type POStatus, type PurchaseOrderSummary } from "@/api";
 import { StatusBadge, formatDate, formatMoney } from "@/components/purchasing/format";
+import { SupplierStatusBadge } from "@/components/sales/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -113,7 +114,12 @@ export function PurchaseOrdersPage() {
                     </a>
                   </TableCell>
                   <TableCell>{order.supplier_name}</TableCell>
-                  <TableCell><StatusBadge status={order.status} /></TableCell>
+                  <TableCell>
+                    <span className="flex flex-wrap gap-1">
+                      <StatusBadge status={order.status} />
+                      {order.supplier_status && order.status === "sent" && <SupplierStatusBadge status={order.supplier_status} />}
+                    </span>
+                  </TableCell>
                   <TableCell className="tabular-nums">{formatDate(order.order_date)}</TableCell>
                   <TableCell className="tabular-nums">{formatDate(order.expected_date)}</TableCell>
                   <TableCell className="pr-4 text-right tabular-nums">{formatMoney(order.total, order.currency)}</TableCell>

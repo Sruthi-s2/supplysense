@@ -1,0 +1,226 @@
+"""Business rules of the sales module.
+
+How a sales order moves:
+    (arrives from a connected customer's PO) new ──accept──▶ accepted
+                                             new ──reject──▶ rejected
+    (typed in for an offline customer)            accepted
+    accepted ──ship──▶ shipped ──invoice issued──▶ invoiced
+    new or accepted ──cancel──▶ cancelled
+
+How a customer invoice moves (one per shipped order, all of it):
+    draft ──issue──▶ issued
+    draft or issued ──cancel──▶ cancelled   (the order goes back to shipped, so it can be billed again)
+
+For connected customers, every step is also shown on their purchase order (purchasing/public.py).
+Shipping does not record their delivery: the customer still counts what arrives (goods receipt), because
+"shipped" is not "received" and the three-way match pays only for what was received.
+"""
+
+import uuid
+from datetime import date, timedelta
+
+from fastapi import HTTPException, status
+from sqlalchemy import func
+
+from app.modules.partners.public import get_partner
+from app.modules.purchasing.public import set_supplier_status
+from app.modules.sales import repositories
+from app.modules.sales.schemas import (
+    InvoiceCreateIn,
+    InvoiceLineOut,
+    InvoiceOut,
+    InvoiceSummary,
+    OrderLineOut,
+    RejectIn,
+    SalesOrderIn,
+    SalesOrderOut,
+    SalesOrderSummary,
+)
+from app.shared.auth import CompanyContext
+
+ORDER_ROLES = ("sales", "owner", "admin")     # who can create, accept, reject, ship and cancel orders
+INVOICE_ROLES = ("ar", "owner", "admin")      # who can create, issue and cancel invoices
+DEFAULT_PAYMENT_TERMS_DAYS = 30
+
+
+# Reading -------------------------------------------------------------------
+
+def _order_summary(row) -> dict:
+    return {**row._mapping, "connected": row.source_purchase_order_id is not None}
+
+
+def list_orders(company: CompanyContext, status_filter: str | None, search: str | None) -> list[SalesOrderSummary]:
+    return [SalesOrderSummary.model_validate(_order_summary(row))
+            for row in repositories.list_orders(company.connection, status_filter, search)]
+
+
+def get_order(company: CompanyContext, order_id: uuid.UUID) -> SalesOrderOut:
+    order = repositories.get_order(company.connection, order_id)
+    if order is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sales order not found")
+    lines = [OrderLineOut.model_validate(line) for line in repositories.get_order_lines(company.connection, order_id)]
+    invoices = [InvoiceSummary.model_validate(row)
+                for row in repositories.list_invoices(company.connection, None, None, sales_order_id=order_id)]
+    return SalesOrderOut.model_validate({**_order_summary(order), "lines": lines, "invoices": invoices})
+
+
+def list_invoices(company: CompanyContext, status_filter: str | None, search: str | None) -> list[InvoiceSummary]:
+    return [InvoiceSummary.model_validate(row)
+            for row in repositories.list_invoices(company.connection, status_filter, search)]
+
+
+def get_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
+    invoice = repositories.get_invoice(company.connection, invoice_id)
+    if invoice is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    order = repositories.get_order(company.connection, invoice.sales_order_id)
+    lines = [InvoiceLineOut.model_validate(line)
+             for line in repositories.get_invoice_lines(company.connection, invoice_id)]
+    return InvoiceOut.model_validate({**invoice._mapping, "sales_order_number": order.number, "lines": lines})
+
+
+# Sales orders --------------------------------------------------------------
+
+def create_order(company: CompanyContext, data: SalesOrderIn) -> SalesOrderOut:
+    """A manual order for an offline customer: the sales team agreed it already, so it starts accepted."""
+    company.require_role(*ORDER_ROLES)
+    customer = get_partner(company.connection, data.partner_id)
+    if customer is None or not customer.active:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose an active partner")
+    if not customer.is_customer:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{customer.name} is not one of your customers")
+    if customer.connected:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
+                            f"{customer.name} is connected: their purchase orders arrive here by themselves")
+    order = repositories.create_order(company.connection, {
+        "company_id": company.company_id,
+        "number": repositories.next_number(company.connection, "SO"),
+        "partner_id": customer.id,
+        "customer_name": customer.name,
+        "customer_reference": data.customer_reference,
+        "status": "accepted",
+        "currency": customer.currency,
+        "requested_date": data.requested_date,
+        "notes": data.notes,
+        "created_by": company.principal.user_id,
+        "decided_by": company.principal.user_id,
+        "decided_at": func.now(),
+    }, [line.model_dump() for line in data.lines])
+    return get_order(company, order.id)
+
+
+def accept_order(company: CompanyContext, order_id: uuid.UUID) -> SalesOrderOut:
+    company.require_role(*ORDER_ROLES)
+    order = _locked_order(company, order_id, allowed=("new",), action="accepted")
+    repositories.update_order(company.connection, order_id, {
+        "status": "accepted", "decided_by": company.principal.user_id, "decided_at": func.now(),
+    })
+    _tell_customer(company, order, "accepted")
+    return get_order(company, order_id)
+
+
+def reject_order(company: CompanyContext, order_id: uuid.UUID, data: RejectIn) -> SalesOrderOut:
+    company.require_role(*ORDER_ROLES)
+    order = _locked_order(company, order_id, allowed=("new",), action="rejected")
+    repositories.update_order(company.connection, order_id, {
+        "status": "rejected", "rejection_reason": data.reason.strip(),
+        "decided_by": company.principal.user_id, "decided_at": func.now(),
+    })
+    _tell_customer(company, order, "rejected")
+    return get_order(company, order_id)
+
+
+def ship_order(company: CompanyContext, order_id: uuid.UUID) -> SalesOrderOut:
+    """The whole order leaves the warehouse."""
+    company.require_role(*ORDER_ROLES)
+    order = _locked_order(company, order_id, allowed=("accepted",), action="shipped")
+    repositories.update_order(company.connection, order_id, {"status": "shipped", "shipped_at": func.now()})
+    _tell_customer(company, order, "shipped")
+    return get_order(company, order_id)
+
+
+def cancel_order(company: CompanyContext, order_id: uuid.UUID) -> SalesOrderOut:
+    company.require_role(*ORDER_ROLES)
+    order = _locked_order(company, order_id, allowed=("new", "accepted"), action="cancelled")
+    repositories.update_order(company.connection, order_id, {"status": "cancelled", "cancelled_at": func.now()})
+    _tell_customer(company, order, "cancelled")
+    return get_order(company, order_id)
+
+
+# Customer invoices ---------------------------------------------------------
+
+def create_invoice(company: CompanyContext, order_id: uuid.UUID, data: InvoiceCreateIn) -> InvoiceOut:
+    """A draft invoice for everything on a shipped order."""
+    company.require_role(*INVOICE_ROLES)
+    order = _locked_order(company, order_id, allowed=("shipped",), action="invoiced")
+    if repositories.open_invoice_for(company.connection, order_id) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This order already has an invoice")
+
+    customer = get_partner(company.connection, order.partner_id)
+    terms = customer.payment_terms_days if customer else DEFAULT_PAYMENT_TERMS_DAYS
+    invoice_date = data.invoice_date or date.today()
+    lines = repositories.get_order_lines(company.connection, order_id)
+    invoice = repositories.create_invoice(company.connection, {
+        "company_id": company.company_id,
+        "number": repositories.next_number(company.connection, "INV"),
+        "sales_order_id": order_id,
+        "partner_id": order.partner_id,
+        "customer_name": order.customer_name,
+        "customer_reference": order.customer_reference,
+        "currency": order.currency,
+        "invoice_date": invoice_date,
+        "due_date": invoice_date + timedelta(days=terms),
+        "notes": data.notes,
+        "created_by": company.principal.user_id,
+    }, [{"sales_order_line_id": line.id, "description": line.description, "quantity": line.quantity,
+         "unit": line.unit, "unit_price": line.unit_price} for line in lines])
+    return get_invoice(company, invoice.id)
+
+
+def issue_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
+    company.require_role(*INVOICE_ROLES)
+    invoice = _locked_invoice(company, invoice_id, allowed=("draft",), action="issued")
+    repositories.update_invoice(company.connection, invoice_id, {
+        "status": "issued", "issued_by": company.principal.user_id, "issued_at": func.now(),
+    })
+    order = repositories.get_order(company.connection, invoice.sales_order_id, lock=True)
+    repositories.update_order(company.connection, order.id, {"status": "invoiced"})
+    _tell_customer(company, order, "invoiced")
+    return get_invoice(company, invoice_id)
+
+
+def cancel_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
+    company.require_role(*INVOICE_ROLES)
+    invoice = _locked_invoice(company, invoice_id, allowed=("draft", "issued"), action="cancelled")
+    repositories.update_invoice(company.connection, invoice_id, {"status": "cancelled", "cancelled_at": func.now()})
+    if invoice.status == "issued":  # the order is no longer billed
+        order = repositories.get_order(company.connection, invoice.sales_order_id, lock=True)
+        repositories.update_order(company.connection, order.id, {"status": "shipped"})
+        _tell_customer(company, order, "shipped")
+    return get_invoice(company, invoice_id)
+
+
+# Helpers -------------------------------------------------------------------
+
+def _tell_customer(company: CompanyContext, order, new_status: str) -> None:
+    """Show a connected customer the new status on their purchase order."""
+    if order.source_purchase_order_id is not None:
+        set_supplier_status(company.connection, order.source_company_id, order.source_purchase_order_id, new_status)
+
+
+def _locked_order(company: CompanyContext, order_id: uuid.UUID, *, allowed: tuple[str, ...], action: str):
+    order = repositories.get_order(company.connection, order_id, lock=True)
+    if order is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Sales order not found")
+    if order.status not in allowed:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A {order.status} sales order cannot be {action}")
+    return order
+
+
+def _locked_invoice(company: CompanyContext, invoice_id: uuid.UUID, *, allowed: tuple[str, ...], action: str):
+    invoice = repositories.get_invoice(company.connection, invoice_id, lock=True)
+    if invoice is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
+    if invoice.status not in allowed:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A {invoice.status} invoice cannot be {action}")
+    return invoice

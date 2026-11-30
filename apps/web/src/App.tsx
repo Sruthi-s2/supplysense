@@ -10,6 +10,11 @@ import { PartnersPage } from "@/components/partners/PartnersPage";
 import { PurchaseOrderDetail } from "@/components/purchasing/PurchaseOrderDetail";
 import { PurchaseOrderForm } from "@/components/purchasing/PurchaseOrderForm";
 import { PurchaseOrdersPage } from "@/components/purchasing/PurchaseOrdersPage";
+import { CustomerInvoiceDetail } from "@/components/sales/CustomerInvoiceDetail";
+import { CustomerInvoicesPage } from "@/components/sales/CustomerInvoicesPage";
+import { SalesOrderDetail } from "@/components/sales/SalesOrderDetail";
+import { SalesOrderForm } from "@/components/sales/SalesOrderForm";
+import { SalesOrdersPage } from "@/components/sales/SalesOrdersPage";
 import { SignIn } from "@/components/SignIn";
 
 type State =
@@ -52,6 +57,11 @@ export function App() {
         <Route path="c/:alias/purchase-orders/new" element={<PurchaseOrderForm />} />
         <Route path="c/:alias/purchase-orders/:id" element={<PurchaseOrderDetail />} />
         <Route path="c/:alias/purchase-orders/:id/edit" element={<PurchaseOrderForm />} />
+        <Route path="c/:alias/sales-orders" element={<SalesOrdersPage />} />
+        <Route path="c/:alias/sales-orders/new" element={<SalesOrderForm />} />
+        <Route path="c/:alias/sales-orders/:id" element={<SalesOrderDetail />} />
+        <Route path="c/:alias/customer-invoices" element={<CustomerInvoicesPage />} />
+        <Route path="c/:alias/customer-invoices/:id" element={<CustomerInvoiceDetail />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

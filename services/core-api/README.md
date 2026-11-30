@@ -49,6 +49,14 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/purchase-orders/{id}/send` | Mark an approved order as sent to the supplier |
 | `POST /companies/{company_alias}/purchase-orders/{id}/cancel` | Cancel, as long as nothing has been received |
 | `POST /companies/{company_alias}/purchase-orders/{id}/receipts` | Record a delivery (goods receipt `GR-2026-0001`); the PO becomes partially received or received |
+| `GET /companies/{company_alias}/sales-orders` | Sales orders (`?status=`, `?q=` search) |
+| `POST /companies/{company_alias}/sales-orders` | Type in an order for an offline customer (starts accepted) |
+| `GET /companies/{company_alias}/sales-orders/{id}` | One sales order with lines and invoices |
+| `POST /companies/{company_alias}/sales-orders/{id}/accept` · `/reject` · `/ship` · `/cancel` | Move a sales order (sales, owner or admin) |
+| `POST /companies/{company_alias}/sales-orders/{id}/invoice` | Draft an invoice for a shipped order (AR, owner or admin) |
+| `GET /companies/{company_alias}/customer-invoices` | Customer invoices (`?status=`, `?q=`) |
+| `GET /companies/{company_alias}/customer-invoices/{id}` | One invoice with lines |
+| `POST /companies/{company_alias}/customer-invoices/{id}/issue` · `/cancel` | Issue (order becomes invoiced) or cancel |
 
 ## Database migrations
 
@@ -78,6 +86,7 @@ docker compose run --rm core-api-migrate alembic check
 | companies | `companies` | `companies`, `users`, `memberships`, `role_settings`, `directory` |
 | partners | `partners` | `partners`, `connection_requests` |
 | purchasing | `purchasing` | `purchase_orders`, `purchase_order_lines`, `goods_receipts`, `goods_receipt_lines`, `document_numbers` |
+| sales | `sales` | `sales_orders`, `sales_order_lines`, `customer_invoices`, `customer_invoice_lines`, `document_numbers` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
@@ -95,8 +104,14 @@ A connection request belongs to two companies, so its row-level security rule is
 company or to my company".
 
 When a request is accepted or declined, the sender's partner record changes too. That one write is made with
-the sender's company as the context, in a single marked place (`on_behalf_of` in
+the sender's company as the context, in a single marked place (`on_behalf_of` from `app/shared/tenancy.py`, used in
 `app/modules/partners/connections.py`), and only because of a request both companies can see.
+
+When a buyer sends a PO to a **connected** supplier, the supplier's new sales order is created at that moment
+(`sales/public.py`, written with the supplier as the context). Each step the supplier takes (accept, reject, ship,
+invoice) shows on the buyer's PO as `supplier_status` (`purchasing/public.py`, written with the buyer as the
+context). Shipping does not record the buyer's delivery: the buyer still records the goods receipt. Both
+cross-company writes use `on_behalf_of` in `app/shared/tenancy.py`, the one helper for this.
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.

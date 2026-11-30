@@ -48,6 +48,17 @@ class POStatus(str, enum.Enum):
     CANCELLED = "cancelled"
 
 
+class SupplierStatus(str, enum.Enum):
+    """What a connected supplier has done with a sent PO (their sales order's status). Information only."""
+
+    NEW = "new"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    SHIPPED = "shipped"      # on its way; the buyer still records the goods receipt when it arrives
+    INVOICED = "invoiced"
+    CANCELLED = "cancelled"
+
+
 def _in_list(column: str, enum_cls: type[enum.Enum]) -> str:
     values = ", ".join(f"'{member.value}'" for member in enum_cls)
     return f"{column} IN ({values})"
@@ -79,6 +90,8 @@ class PurchaseOrder(Base):
         CheckConstraint(_in_list("status", POStatus), name="status_allowed"),
         CheckConstraint("total >= 0", name="total_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
+        CheckConstraint(f"supplier_status IS NULL OR {_in_list('supplier_status', SupplierStatus)}",
+                        name="supplier_status_allowed"),
         Index(None, "company_id", "status"),
         Index(None, "partner_id"),
         {"schema": SCHEMA},
@@ -100,6 +113,9 @@ class PurchaseOrder(Base):
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Only for connected suppliers: kept up to date by the sales module through purchasing/public.py.
+    supplier_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    supplier_status_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

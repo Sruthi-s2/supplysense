@@ -100,6 +100,9 @@ export interface ConnectionRequest {
 
 export type POStatus = "draft" | "pending_approval" | "approved" | "sent" | "partially_received" | "received" | "cancelled";
 
+// What a connected supplier has done with a sent PO (their sales order's status).
+export type SupplierStatus = "new" | "accepted" | "rejected" | "shipped" | "invoiced" | "cancelled";
+
 export interface POLineInput {
   description: string;
   quantity: string; // decimals travel as strings so no cents are lost
@@ -131,6 +134,7 @@ export interface PurchaseOrderSummary {
   order_date: string;
   expected_date: string | null;
   total: string;
+  supplier_status: SupplierStatus | null; // connected suppliers only
   created_at: string;
 }
 
@@ -151,6 +155,7 @@ export interface PurchaseOrder extends PurchaseOrderSummary {
   approved_at: string | null;
   sent_at: string | null;
   cancelled_at: string | null;
+  supplier_status_at: string | null;
   approval_limit: string;
   lines: POLine[];
   receipts: GoodsReceipt[];
@@ -163,6 +168,83 @@ export interface GoodsReceiptInput {
 }
 
 export type POAction = "submit" | "approve" | "reject" | "send" | "cancel";
+
+// Sales -------------------------------------------------------------------------
+
+export type SOStatus = "new" | "accepted" | "rejected" | "shipped" | "invoiced" | "cancelled";
+export type InvoiceStatus = "draft" | "issued" | "cancelled";
+
+export interface SOLine {
+  id: string;
+  line_no: number;
+  description: string;
+  quantity: string;
+  unit: string;
+  unit_price: string;
+  amount: string;
+}
+
+export interface SalesOrderSummary {
+  id: string;
+  number: string;
+  partner_id: string;
+  customer_name: string;
+  customer_reference: string | null;
+  status: SOStatus;
+  currency: string;
+  order_date: string;
+  requested_date: string | null;
+  total: string;
+  connected: boolean; // arrived from the customer's purchase order on SupplySense
+  created_at: string;
+}
+
+export interface InvoiceSummary {
+  id: string;
+  number: string;
+  sales_order_id: string;
+  partner_id: string;
+  customer_name: string;
+  customer_reference: string | null;
+  status: InvoiceStatus;
+  currency: string;
+  invoice_date: string;
+  due_date: string;
+  total: string;
+  created_at: string;
+}
+
+export interface SalesOrder extends SalesOrderSummary {
+  notes: string | null;
+  created_by: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  rejection_reason: string | null;
+  shipped_at: string | null;
+  cancelled_at: string | null;
+  lines: SOLine[];
+  invoices: InvoiceSummary[];
+}
+
+export interface CustomerInvoice extends InvoiceSummary {
+  sales_order_number: string;
+  notes: string | null;
+  created_by: string;
+  issued_by: string | null;
+  issued_at: string | null;
+  cancelled_at: string | null;
+  lines: (SOLine & { sales_order_line_id: string | null })[];
+}
+
+export interface SalesOrderInput {
+  partner_id: string;
+  customer_reference: string | null;
+  requested_date: string | null;
+  notes: string | null;
+  lines: POLineInput[];
+}
+
+export type SOAction = "accept" | "ship" | "cancel";
 
 const company = (alias: string) => `/api/companies/${encodeURIComponent(alias)}`;
 
@@ -195,6 +277,22 @@ export const api = {
     request<PurchaseOrder>("POST", `${company(alias)}/purchase-orders/${id}/${action}`),
   receiveGoods: (alias: string, id: string, data: GoodsReceiptInput) =>
     request<PurchaseOrder>("POST", `${company(alias)}/purchase-orders/${id}/receipts`, data),
+
+  salesOrders: (alias: string) => getJson<SalesOrderSummary[]>(`${company(alias)}/sales-orders`),
+  salesOrder: (alias: string, id: string) => getJson<SalesOrder>(`${company(alias)}/sales-orders/${id}`),
+  createSalesOrder: (alias: string, data: SalesOrderInput) =>
+    request<SalesOrder>("POST", `${company(alias)}/sales-orders`, data),
+  salesOrderAction: (alias: string, id: string, action: SOAction) =>
+    request<SalesOrder>("POST", `${company(alias)}/sales-orders/${id}/${action}`),
+  rejectSalesOrder: (alias: string, id: string, reason: string) =>
+    request<SalesOrder>("POST", `${company(alias)}/sales-orders/${id}/reject`, { reason }),
+  createInvoice: (alias: string, id: string) =>
+    request<CustomerInvoice>("POST", `${company(alias)}/sales-orders/${id}/invoice`, {}),
+
+  customerInvoices: (alias: string) => getJson<InvoiceSummary[]>(`${company(alias)}/customer-invoices`),
+  customerInvoice: (alias: string, id: string) => getJson<CustomerInvoice>(`${company(alias)}/customer-invoices/${id}`),
+  invoiceAction: (alias: string, id: string, action: "issue" | "cancel") =>
+    request<CustomerInvoice>("POST", `${company(alias)}/customer-invoices/${id}/${action}`),
 };
 
 export function initials(name: string): string {

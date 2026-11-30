@@ -7,6 +7,7 @@ import { ApiError, api, type POAction, type POStatus, type PurchaseOrder } from 
 import { PURCHASING_ROLES } from "@/components/purchasing/PurchaseOrdersPage";
 import { ReceiveDialog } from "@/components/purchasing/ReceiveDialog";
 import { StatusBadge, formatDate, formatMoney, formatQuantity } from "@/components/purchasing/format";
+import { SupplierStatusBadge } from "@/components/sales/format";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -86,6 +87,7 @@ export function PurchaseOrderDetail() {
           <div className="flex items-center gap-3">
             <h1 className="text-3xl font-semibold tracking-tight">{order.number}</h1>
             <StatusBadge status={order.status} />
+            {order.supplier_status && <SupplierStatusBadge status={order.supplier_status} />}
           </div>
           <div className="flex flex-wrap gap-2">
             {canBuy && order.status === "draft" && (
@@ -129,6 +131,19 @@ export function PurchaseOrderDetail() {
         </ol>
       )}
 
+      {order.supplier_status === "rejected" && order.status === "sent" && (
+        <Card className="border-red-600/30 bg-red-500/5">
+          <CardContent className="text-sm">
+            {order.supplier_name} rejected this order. Cancel it and order elsewhere, or contact them.
+          </CardContent>
+        </Card>
+      )}
+      {order.supplier_status === "shipped" && order.status === "sent" && (
+        <p className="text-sm text-muted-foreground">
+          {order.supplier_name} has shipped it. Record the delivery when it arrives — you pay for what you receive.
+        </p>
+      )}
+
       {order.status === "pending_approval" && (
         <Card className="border-amber-600/30 bg-amber-500/5">
           <CardContent className="text-sm">
@@ -151,6 +166,7 @@ export function PurchaseOrderDetail() {
           <Fact label="Total" value={formatMoney(order.total, order.currency)} />
           {order.approved_at && <Fact label="Approved on" value={formatDate(order.approved_at)} />}
           {order.sent_at && <Fact label="Sent on" value={formatDate(order.sent_at)} />}
+          {order.supplier_status_at && <Fact label="Supplier updated" value={formatDate(order.supplier_status_at)} />}
           {order.cancelled_at && <Fact label="Cancelled on" value={formatDate(order.cancelled_at)} />}
           {order.notes && <div className="sm:col-span-2 lg:col-span-4"><Fact label="Notes" value={order.notes} /></div>}
         </CardContent>
@@ -234,7 +250,9 @@ export function PurchaseOrderDetail() {
           <DialogHeader>
             <DialogTitle>Cancel {order.number}?</DialogTitle>
             <DialogDescription>
-              {order.status === "sent" ? `Tell ${order.supplier_name} too: they already have this order. ` : ""}
+              {order.status === "sent" && order.supplier_status
+                ? `${order.supplier_name}'s copy of the order is cancelled too. `
+                : order.status === "sent" ? `Tell ${order.supplier_name} too: they already have this order. ` : ""}
               A cancelled order cannot be reopened.
             </DialogDescription>
           </DialogHeader>

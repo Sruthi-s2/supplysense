@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 POStatusName = Literal["draft", "pending_approval", "approved", "sent", "partially_received", "received", "cancelled"]
+SupplierStatusName = Literal["new", "accepted", "rejected", "shipped", "invoiced", "cancelled"]
 
 
 class LineIn(BaseModel):
@@ -91,6 +92,7 @@ class PurchaseOrderSummary(BaseModel):
     order_date: date
     expected_date: date | None
     total: Decimal
+    supplier_status: SupplierStatusName | None  # connected suppliers only
     created_at: datetime
 
 
@@ -101,6 +103,7 @@ class PurchaseOrderOut(PurchaseOrderSummary):
     approved_at: datetime | None
     sent_at: datetime | None
     cancelled_at: datetime | None
+    supplier_status_at: datetime | None
     approval_limit: Decimal  # above this, people other than owner or admin need approval
     lines: list[LineOut]
     receipts: list[GoodsReceiptOut]
