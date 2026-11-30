@@ -39,6 +39,15 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/connections/{id}/accept` | Accept: both companies' partner records become connected (owner or admin) |
 | `POST /companies/{company_alias}/connections/{id}/decline` | Decline: the sender's partner goes back to offline |
 | `POST /companies/{company_alias}/connections/{id}/cancel` | The sender withdraws its request |
+| `GET /companies/{company_alias}/purchase-orders` | Purchase orders, newest first; `?status=`, `?q=` search in number and supplier |
+| `POST /companies/{company_alias}/purchase-orders` | Create a draft with its lines (buyer, owner or admin) |
+| `GET /companies/{company_alias}/purchase-orders/{id}` | One purchase order with its lines |
+| `PUT /companies/{company_alias}/purchase-orders/{id}` | Replace a draft's details and lines |
+| `POST /companies/{company_alias}/purchase-orders/{id}/submit` | Approved at once if within the approval limit (or owner/admin), otherwise waits |
+| `POST /companies/{company_alias}/purchase-orders/{id}/approve` | Approve a waiting order (owner or admin) |
+| `POST /companies/{company_alias}/purchase-orders/{id}/reject` | Send a waiting order back to draft (owner or admin) |
+| `POST /companies/{company_alias}/purchase-orders/{id}/send` | Mark an approved order as sent to the supplier |
+| `POST /companies/{company_alias}/purchase-orders/{id}/cancel` | Cancel, as long as nothing has been received |
 
 ## Database migrations
 
@@ -76,6 +85,10 @@ and a trigger keeps it in step with `companies.companies`.
 In purchasing, database triggers keep two numbers right at all times: a purchase order's `total` (the sum of its
 lines) and each line's `received_quantity` (the sum of what goods receipts recorded). `purchasing.next_number('PO')`
 gives each company its own running numbers per year, such as `PO-2026-0001`, without two users ever getting the same one.
+
+A purchase order's approval limit comes from `companies.role_settings` (role `buyer`, setting `po_approval_limit`,
+value `{"amount": 2500}`), default 1000. Purchasing reads it, and checks the supplier, only through
+`companies/public.py` and `partners/public.py`, never their tables (ADR 0004, rule 2).
 
 A connection request belongs to two companies, so its row-level security rule is "visible if it is from my
 company or to my company".

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, select
 
-from app.modules.companies.models import DirectoryEntry
+from app.modules.companies.models import DirectoryEntry, RoleSetting
 
 
 @dataclass(frozen=True)
@@ -35,3 +35,12 @@ def company_cards(connection: Connection, company_ids: set[uuid.UUID]) -> dict[u
         .where(DirectoryEntry.company_id.in_(company_ids))
     ).all()
     return {row.company_id: CompanyCard(*row) for row in rows}
+
+
+def role_setting(connection: Connection, company_id: uuid.UUID, role: str, setting: str) -> dict | None:
+    """A company's adjustment of one role (configuration), e.g. ("buyer", "po_approval_limit") -> {"amount": 1000}."""
+    return connection.execute(
+        select(RoleSetting.value).where(
+            RoleSetting.company_id == company_id, RoleSetting.role == role, RoleSetting.setting == setting
+        )
+    ).scalar_one_or_none()
