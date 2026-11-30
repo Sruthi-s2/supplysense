@@ -55,7 +55,15 @@ docker compose run --rm core-api-migrate alembic check
 
 | Module | Schema | Tables |
 | --- | --- | --- |
-| companies | `companies` | `companies`, `users`, `memberships`, `role_settings` |
+| companies | `companies` | `companies`, `users`, `memberships`, `role_settings`, `directory` |
+| partners | `partners` | `partners`, `connection_requests` |
+
+`companies.directory` is each company's public business card (SupplySense ID and name only). It is not
+filtered by row-level security so companies can find each other to connect, the app account can only read it,
+and a trigger keeps it in step with `companies.companies`.
+
+A connection request belongs to two companies, so its row-level security rule is "visible if it is from my
+company or to my company".
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.

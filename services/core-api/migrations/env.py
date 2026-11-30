@@ -10,10 +10,11 @@ from alembic import context
 from sqlalchemy import create_engine, text
 
 import app.modules.companies.models  # noqa: F401  (registers the module's tables)
+import app.modules.partners.models  # noqa: F401
 from app.shared.models import Base
 
 VERSION_SCHEMA = "core_migrations"
-MODULE_SCHEMAS = {"companies"}  # add each new module's schema here
+MODULE_SCHEMAS = {"companies", "partners"}  # add each new module's schema here
 
 if context.config.config_file_name:
     fileConfig(context.config.config_file_name)  # logging settings from alembic.ini

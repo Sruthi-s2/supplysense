@@ -112,3 +112,22 @@ class RoleSetting(Base):
     setting: Mapped[str] = mapped_column(String(100), primary_key=True)  # e.g. "credit_note_limit"
     value: Mapped[dict] = mapped_column(JSONB)                           # e.g. {"amount": 500, "currency": "USD"}
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class DirectoryEntry(Base):
+    """A company's public business card: only its SupplySense ID (alias) and name.
+
+    Lets one company find another to connect with, without seeing any of its data. Not filtered by
+    row-level security on purpose, and kept in step with companies.companies by a database trigger
+    (migration 0004); the app account can only read it.
+    """
+
+    __tablename__ = "directory"
+    __table_args__ = {"schema": SCHEMA}
+
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{SCHEMA}.companies.id", ondelete="CASCADE"), primary_key=True
+    )
+    alias: Mapped[str] = mapped_column(String(63), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
