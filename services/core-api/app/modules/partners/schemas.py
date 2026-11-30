@@ -69,3 +69,41 @@ class PartnerUpdate(BaseModel):
     @classmethod
     def strip_name(cls, value: str | None) -> str | None:
         return value.strip() if value is not None else None
+
+
+class CompanyCardOut(BaseModel):
+    alias: str
+    name: str
+
+
+class ConnectionCreate(BaseModel):
+    """Ask another SupplySense company to connect. as_customer / as_supplier: how you see them."""
+
+    to_alias: str = Field(min_length=1, max_length=63, description="The other company's SupplySense ID")
+    as_customer: bool = False
+    as_supplier: bool = False
+    partner_id: uuid.UUID | None = Field(default=None, description="Link an existing offline partner instead of creating one")
+    message: str | None = Field(default=None, max_length=500)
+
+    @model_validator(mode="after")
+    def customer_or_supplier(self):
+        if not (self.as_customer or self.as_supplier):
+            raise ValueError("Choose whether they are your customer, your supplier, or both")
+        return self
+
+
+class ConnectionAccept(BaseModel):
+    partner_id: uuid.UUID | None = Field(default=None, description="Link an existing offline partner instead of creating one")
+
+
+class ConnectionOut(BaseModel):
+    id: uuid.UUID
+    direction: Literal["incoming", "outgoing"]
+    other_company: CompanyCardOut
+    # How the other company would be your partner, from your side of the deal.
+    other_is_customer: bool
+    other_is_supplier: bool
+    status: Literal["pending", "accepted", "declined", "cancelled"]
+    message: str | None
+    created_at: datetime
+    responded_at: datetime | None

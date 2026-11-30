@@ -33,6 +33,12 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/partners` | Add an offline partner (owner or admin) |
 | `GET /companies/{company_alias}/partners/{id}` | One partner (404 if it belongs to another company) |
 | `PATCH /companies/{company_alias}/partners/{id}` | Change details, or archive with `{"status": "archived"}` (owner or admin) |
+| `GET /companies/{company_alias}/directory/{alias}` | Look up another company by its SupplySense ID (name only) |
+| `GET /companies/{company_alias}/connections` | Connection requests sent (outgoing) and received (incoming) |
+| `POST /companies/{company_alias}/connections` | Ask another company to connect (owner or admin) |
+| `POST /companies/{company_alias}/connections/{id}/accept` | Accept: both companies' partner records become connected (owner or admin) |
+| `POST /companies/{company_alias}/connections/{id}/decline` | Decline: the sender's partner goes back to offline |
+| `POST /companies/{company_alias}/connections/{id}/cancel` | The sender withdraws its request |
 
 ## Database migrations
 
@@ -68,6 +74,10 @@ and a trigger keeps it in step with `companies.companies`.
 
 A connection request belongs to two companies, so its row-level security rule is "visible if it is from my
 company or to my company".
+
+When a request is accepted or declined, the sender's partner record changes too. That one write is made with
+the sender's company as the context, in a single marked place (`on_behalf_of` in
+`app/modules/partners/connections.py`), and only because of a request both companies can see.
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.
