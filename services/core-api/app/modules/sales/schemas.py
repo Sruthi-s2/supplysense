@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.disputes.public import DisputeRef
+
 from app.modules.purchasing.schemas import LineIn
 
 OrderStatusName = Literal["new", "accepted", "rejected", "shipped", "invoiced", "cancelled"]
@@ -95,6 +97,8 @@ class InvoiceOut(InvoiceSummary):
     cancelled_at: datetime | None
     paid_at: datetime | None
     paid_amount: Decimal | None  # a connected customer pays only what they received
+    credit_amount: Decimal       # credit note agreed in a dispute
+    dispute: DisputeRef | None   # the latest dispute about this invoice
     lines: list[InvoiceLineOut]
 
 

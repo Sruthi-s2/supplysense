@@ -16,7 +16,7 @@ from sqlalchemy import Connection, func, update
 
 from app.modules.partners.public import find_connected_partner
 from app.modules.payables import repositories
-from app.modules.payables.matching import rematch
+from app.modules.payables.matching import amount_to_pay, rematch
 from app.modules.payables.models import SupplierInvoice
 from app.modules.purchasing.public import get_order_for_matching
 from app.shared.tenancy import on_behalf_of
@@ -104,3 +104,36 @@ def rematch_open_invoices(connection: Connection) -> int:
     for invoice_id in reversed(ids):  # oldest first
         rematch(connection, invoice_id)
     return len(ids)
+
+
+@dataclass(frozen=True)
+class InvoiceForDispute:
+    id: uuid.UUID
+    number: str
+    status: str
+    supplier_name: str
+    supplier_invoice_number: str
+    purchase_order_number: str
+    currency: str
+    invoice_total: Decimal
+    payable_total: Decimal
+    seller_company_id: uuid.UUID | None   # set only for a connected supplier's invoice
+    seller_invoice_id: uuid.UUID | None
+
+
+def get_invoice_for_dispute(connection: Connection, invoice_id: uuid.UUID) -> InvoiceForDispute | None:
+    """One of the current company's supplier invoices, with what a dispute needs to know."""
+    row = repositories.get_invoice(connection, invoice_id)
+    if row is None:
+        return None
+    return InvoiceForDispute(row.id, row.number, row.status, row.supplier_name, row.supplier_invoice_number,
+                             row.purchase_order_number, row.currency, row.invoice_total, amount_to_pay(row),
+                             row.source_company_id, row.source_invoice_id)
+
+
+def apply_credit(connection: Connection, buyer_company_id: uuid.UUID, invoice_id: uuid.UUID, credit: Decimal) -> None:
+    """A dispute agreed a credit on this invoice: the buyer owes that much less, and it is matched again."""
+    with on_behalf_of(connection, buyer_company_id):
+        connection.execute(update(SupplierInvoice).where(SupplierInvoice.id == invoice_id)
+                           .values(credited_amount=credit, updated_at=func.now()))
+        rematch(connection, invoice_id)

@@ -4,7 +4,8 @@ DEVELOPMENT ONLY. Run after seed_keycloak.py: it reads the companies' and people
 then writes companies.companies, companies.users, companies.memberships, companies.role_settings,
 partners.partners, partners.connection_requests, demo purchase orders with their deliveries, demo sales
 orders with their invoices (including Corner Cup's purchase orders arriving at Ember Roasters), and demo
-supplier invoices, matched with the core API's own three-way match (services/core-api/app/modules/payables).
+supplier invoices, matched with the core API's own three-way match (services/core-api/app/modules/payables),
+and a dispute between Corner Cup and Ember waiting for Corner Cup's decision.
 
 It connects as the restricted core_app account, so it goes through row-level security like the API does:
 each company's rows are written with that company set as the context.
@@ -109,6 +110,19 @@ SUPPLIER_INVOICES = [
     ("corner-cup", "Whole milk", "DF-7781", 10, [(300, 1.10), (120, 2.55)], False),
 ]
 PAYER = {"ember-roasters": "priya", "corner-cup": "maya"}  # approves and pays the demo bills that are paid
+
+# Late deliveries to record on existing demo POs: (company, PO's first line, received per line, who).
+LATE_DELIVERIES = [
+    ("corner-cup", "Holiday blend, 1 kg bags", [28], "maya"),  # 2 of 30 bags never arrived
+]
+
+# Disputes: (buyer, seller, buyer's PO first line, reason, what happened, claimed, raised by,
+#            seller's proposed credit, proposal message, proposed by). They wait for the buyer to decide.
+DISPUTES = [
+    ("corner-cup", "ember-roasters", "Holiday blend, 1 kg bags", "short_delivery",
+     "Only 28 of the 30 bags arrived; the delivery note confirms 28.", 37.00, "maya",
+     37.00, "Sorry about that — the last 2 bags were left in our van. Here is a credit for them.", "dana"),
+]
 
 
 def set_context(cursor, company_id=None, user_id=None) -> None:
@@ -224,9 +238,15 @@ def main() -> None:
         deliver_sent_purchase_orders(cursor, company_ids, people)
         add_manual_sales_orders(cursor, company_ids, people)
 
+        print("Late deliveries")
+        add_late_deliveries(cursor, company_ids, people)
+
         print("Supplier invoices")
         deliver_issued_invoices(cursor, company_ids)
         add_supplier_invoices(cursor, company_ids, people)
+
+        print("Disputes")
+        add_disputes(cursor, company_ids, people)
 
     match_and_pay(env, company_ids, people)
 
@@ -528,6 +548,80 @@ def insert_supplier_invoice_lines(cursor, company_id, invoice_id, lines) -> None
             "description, quantity, unit, unit_price) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
             (company_id, invoice_id, line_no, po_line_id, description, quantity, unit, price),
         )
+
+
+def add_late_deliveries(cursor, company_ids, people) -> None:
+    for alias, first_line, quantities, person in LATE_DELIVERIES:
+        company_id = company_ids[alias]
+        set_context(cursor, company_id=company_id)
+        cursor.execute("SELECT po.id, po.number FROM purchasing.purchase_orders po JOIN purchasing.purchase_order_lines l "
+                       "ON l.purchase_order_id = po.id WHERE l.line_no = 1 AND l.description = %s", (first_line,))
+        po_id, po_number = cursor.fetchone()
+        cursor.execute("SELECT 1 FROM purchasing.goods_receipts WHERE purchase_order_id = %s", (po_id,))
+        if cursor.fetchone():
+            print(f"  = {alias}: {po_number} already has a delivery")
+            continue
+        cursor.execute("INSERT INTO purchasing.goods_receipts (company_id, number, purchase_order_id, created_by) "
+                       "VALUES (%s, purchasing.next_number('GR'), %s, %s) RETURNING id",
+                       (company_id, po_id, people[person][0]))
+        receipt_id = cursor.fetchone()[0]
+        cursor.execute("SELECT id, quantity FROM purchasing.purchase_order_lines WHERE purchase_order_id = %s "
+                       "ORDER BY line_no", (po_id,))
+        lines = cursor.fetchall()
+        for (line_id, _), quantity in zip(lines, quantities):
+            cursor.execute("INSERT INTO purchasing.goods_receipt_lines (company_id, goods_receipt_id, "
+                           "purchase_order_line_id, quantity) VALUES (%s, %s, %s, %s)",
+                           (company_id, receipt_id, line_id, quantity))
+        complete = all(quantity >= ordered for (_, ordered), quantity in zip(lines, quantities))
+        cursor.execute("UPDATE purchasing.purchase_orders SET status = %s WHERE id = %s",
+                       ("received" if complete else "partially_received", po_id))
+        print(f"  + {alias}: delivery recorded on {po_number}")
+
+
+def add_disputes(cursor, company_ids, people) -> None:
+    """Raised by the buyer (buyer's context), answered by the seller (seller's context), like the app does."""
+    for (buyer, seller, first_line, reason, description, claimed, raised_by,
+         credit, proposal, proposed_by) in DISPUTES:
+        buyer_id, seller_id = company_ids[buyer], company_ids[seller]
+        set_context(cursor, company_id=buyer_id)
+        cursor.execute(
+            "SELECT si.id, si.number, si.supplier_invoice_number, si.supplier_name, si.purchase_order_number, "
+            "si.currency, si.invoice_total, si.source_invoice_id FROM payables.supplier_invoices si "
+            "JOIN purchasing.purchase_order_lines l ON l.purchase_order_id = si.purchase_order_id "
+            "WHERE l.line_no = 1 AND l.description = %s AND si.source_company_id = %s", (first_line, seller_id))
+        row = cursor.fetchone()
+        if row is None:
+            print(f"  ! {buyer}: no invoice from {seller} for {first_line}; skipped")
+            continue
+        si_id, si_number, their_number, seller_name, po_number, currency, total, seller_invoice_id = row
+        cursor.execute("SELECT 1 FROM disputes.disputes WHERE supplier_invoice_id = %s", (si_id,))
+        if cursor.fetchone():
+            print(f"  = {buyer}: dispute about {si_number} already exists")
+            continue
+        cursor.execute(
+            "INSERT INTO disputes.disputes (number, buyer_company_id, seller_company_id, buyer_name, seller_name, "
+            "supplier_invoice_id, supplier_invoice_number, customer_invoice_id, customer_invoice_number, "
+            "purchase_order_number, currency, invoice_total, reason, description, claimed_amount, raised_by) "
+            "VALUES (disputes.next_number('DSP'), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "RETURNING id, number",
+            (buyer_id, seller_id, company_name(cursor, buyer_id), seller_name, si_id, si_number, seller_invoice_id,
+             their_number, po_number, currency, total, reason, description, claimed, people[raised_by][0]))
+        dispute_id, number = cursor.fetchone()
+        add_dispute_event(cursor, dispute_id, buyer_id, people[raised_by], "raised", claimed, description)
+
+        set_context(cursor, company_id=seller_id)
+        cursor.execute("UPDATE disputes.disputes SET status = 'proposed', proposed_credit = %s, updated_at = now() "
+                       "WHERE id = %s", (credit, dispute_id))
+        add_dispute_event(cursor, dispute_id, seller_id, people[proposed_by], "proposal", credit, proposal)
+        print(f"  + {number}: {buyer} disputes {si_number}; {seller} proposed a credit of {credit:.2f}")
+
+
+def add_dispute_event(cursor, dispute_id, company_id, person, kind, amount, message) -> None:
+    user_id, _, name = person
+    set_context(cursor, company_id=company_id)
+    cursor.execute("INSERT INTO disputes.dispute_events (dispute_id, company_id, user_id, user_name, kind, amount, "
+                   "message, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp())",
+                   (dispute_id, company_id, user_id, name, kind, amount, message))
 
 
 def match_and_pay(env, company_ids, people) -> None:

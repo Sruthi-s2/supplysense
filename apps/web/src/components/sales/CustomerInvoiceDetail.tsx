@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { ApiError, api, type CustomerInvoice } from "@/api";
 import { formatDate, formatMoney, formatQuantity } from "@/components/purchasing/format";
+import { DisputeStatusBadge } from "@/components/disputes/format";
 import { Fact, INVOICE_ROLES, InvoiceStatusBadge } from "@/components/sales/format";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -67,11 +68,22 @@ export function CustomerInvoiceDetail() {
           </div>
           {canInvoice && (
             <div className="flex flex-wrap gap-2">
-              {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) && (
+              {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) - Number(invoice.credit_amount) && (
         <Card className="border-amber-600/30 bg-amber-500/5">
           <CardContent className="text-sm">
             {invoice.customer_name} paid {formatMoney(invoice.paid_amount, invoice.currency)} of {formatMoney(invoice.total, invoice.currency)}:
             their three-way match pays only for goods they recorded as received, at the agreed price.
+          </CardContent>
+        </Card>
+      )}
+      {invoice.dispute && (
+        <Card className={["open", "proposed"].includes(invoice.dispute.status) ? "border-amber-600/30 bg-amber-500/5" : ""}>
+          <CardContent className="flex flex-wrap items-center gap-3 text-sm">
+            <span>{invoice.customer_name} raised dispute</span>
+            <Button variant="link" className="h-auto p-0" onClick={() => navigate(`/c/${alias}/disputes/${invoice.dispute!.id}`)}>
+              {invoice.dispute.number}
+            </Button>
+            <DisputeStatusBadge status={invoice.dispute.status} escalated={invoice.dispute.escalated} />
           </CardContent>
         </Card>
       )}
@@ -88,11 +100,22 @@ export function CustomerInvoiceDetail() {
         </div>
       </div>
 
-      {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) && (
+      {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) - Number(invoice.credit_amount) && (
         <Card className="border-amber-600/30 bg-amber-500/5">
           <CardContent className="text-sm">
             {invoice.customer_name} paid {formatMoney(invoice.paid_amount, invoice.currency)} of {formatMoney(invoice.total, invoice.currency)}:
             their three-way match pays only for goods they recorded as received, at the agreed price.
+          </CardContent>
+        </Card>
+      )}
+      {invoice.dispute && (
+        <Card className={["open", "proposed"].includes(invoice.dispute.status) ? "border-amber-600/30 bg-amber-500/5" : ""}>
+          <CardContent className="flex flex-wrap items-center gap-3 text-sm">
+            <span>{invoice.customer_name} raised dispute</span>
+            <Button variant="link" className="h-auto p-0" onClick={() => navigate(`/c/${alias}/disputes/${invoice.dispute!.id}`)}>
+              {invoice.dispute.number}
+            </Button>
+            <DisputeStatusBadge status={invoice.dispute.status} escalated={invoice.dispute.escalated} />
           </CardContent>
         </Card>
       )}
@@ -116,6 +139,7 @@ export function CustomerInvoiceDetail() {
           {invoice.issued_at && <Fact label="Issued on" value={formatDate(invoice.issued_at)} />}
           {invoice.paid_at && <Fact label="Paid on" value={formatDate(invoice.paid_at)} />}
           {invoice.paid_amount && <Fact label="Amount paid" value={formatMoney(invoice.paid_amount, invoice.currency)} />}
+          {Number(invoice.credit_amount) > 0 && <Fact label="Credit note" value={formatMoney(invoice.credit_amount, invoice.currency)} />}
           {invoice.cancelled_at && <Fact label="Cancelled on" value={formatDate(invoice.cancelled_at)} />}
           {invoice.notes && <div className="sm:col-span-2 lg:col-span-4"><Fact label="Notes" value={invoice.notes} /></div>}
         </CardContent>

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from fastapi import HTTPException, status
 from sqlalchemy import func
 
+from app.modules.disputes.public import latest_dispute_for_customer_invoice
 from app.modules.partners.public import get_partner
 from app.modules.payables.public import (
     HandoffRefused,
@@ -85,7 +86,10 @@ def get_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
     order = repositories.get_order(company.connection, invoice.sales_order_id)
     lines = [InvoiceLineOut.model_validate(line)
              for line in repositories.get_invoice_lines(company.connection, invoice_id)]
-    return InvoiceOut.model_validate({**invoice._mapping, "sales_order_number": order.number, "lines": lines})
+    return InvoiceOut.model_validate({
+        **invoice._mapping, "sales_order_number": order.number, "lines": lines,
+        "dispute": latest_dispute_for_customer_invoice(company.connection, invoice_id),
+    })
 
 
 # Sales orders --------------------------------------------------------------
@@ -223,6 +227,9 @@ def _send_to_customer(company: CompanyContext, invoice, order) -> None:
 def cancel_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
     company.require_role(*INVOICE_ROLES)
     invoice = _locked_invoice(company, invoice_id, allowed=("draft", "issued"), action="cancelled")
+    dispute = latest_dispute_for_customer_invoice(company.connection, invoice_id)
+    if dispute is not None and dispute.status in ("open", "proposed"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Dispute {dispute.number} is in progress: settle it first")
     order = repositories.get_order(company.connection, invoice.sales_order_id, lock=True)
     if invoice.status == "issued" and order.source_company_id is not None and \
             not withdraw_customer_invoice(company.connection, order.source_company_id, invoice_id):

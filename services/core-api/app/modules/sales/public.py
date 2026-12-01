@@ -99,3 +99,11 @@ def mark_invoice_paid(connection: Connection, seller_company_id: uuid.UUID, invo
             update(CustomerInvoice).where(CustomerInvoice.id == invoice_id, CustomerInvoice.status == "issued")
             .values(status="paid", paid_at=func.now(), paid_amount=amount, updated_at=func.now())
         )
+
+
+def apply_credit_note(connection: Connection, seller_company_id: uuid.UUID, invoice_id: uuid.UUID,
+                      credit: Decimal) -> None:
+    """A dispute agreed a credit on this invoice: record the credit note on the seller's invoice."""
+    with on_behalf_of(connection, seller_company_id):
+        connection.execute(update(CustomerInvoice).where(CustomerInvoice.id == invoice_id)
+                           .values(credit_amount=credit, updated_at=func.now()))

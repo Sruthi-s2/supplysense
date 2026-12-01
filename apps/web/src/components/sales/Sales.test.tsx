@@ -26,7 +26,7 @@ const INVOICE = {
   id: "inv1", number: "INV-2026-0001", sales_order_id: "so2", sales_order_number: "SO-2026-0002", partner_id: "p2",
   customer_name: "Blue Door Cafe", customer_reference: null, status: "draft", currency: "USD", invoice_date: "2026-11-30",
   due_date: "2026-12-30", total: "110.00", created_at: "2026-11-30T10:00:00Z", notes: null, created_by: "u1",
-  issued_by: null, issued_at: null, cancelled_at: null,
+  issued_by: null, issued_at: null, cancelled_at: null, paid_at: null, paid_amount: null, credit_amount: "0.00", dispute: null,
   lines: [{ id: "il1", line_no: 1, sales_order_line_id: "l9", description: "House blend", quantity: "10.000", unit: "kg",
             unit_price: "11.0000", amount: "110.00" }],
 };

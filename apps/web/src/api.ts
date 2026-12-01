@@ -235,6 +235,8 @@ export interface CustomerInvoice extends InvoiceSummary {
   cancelled_at: string | null;
   paid_at: string | null;
   paid_amount: string | null; // a connected customer pays only what they received
+  credit_amount: string;      // credit note agreed in a dispute
+  dispute: DisputeRef | null;
   lines: (SOLine & { sales_order_line_id: string | null })[];
 }
 
@@ -247,6 +249,67 @@ export interface SalesOrderInput {
 }
 
 export type SOAction = "accept" | "ship" | "cancel";
+
+// Disputes ----------------------------------------------------------------------
+
+export interface DisputeRef {
+  id: string;
+  number: string;
+  status: DisputeStatus;
+  escalated: boolean;
+}
+
+export type DisputeStatus = "open" | "proposed" | "resolved" | "withdrawn";
+export type DisputeReason = "short_delivery" | "price" | "quality" | "wrong_item" | "other";
+
+export interface DisputeSummary {
+  id: string;
+  number: string;
+  side: "buyer" | "seller";
+  other_company: string;
+  status: DisputeStatus;
+  escalated: boolean;
+  reason: DisputeReason;
+  currency: string;
+  invoice_total: string;
+  claimed_amount: string;
+  proposed_credit: string | null;
+  agreed_credit: string | null;
+  purchase_order_number: string;
+  invoice_number: string;
+  invoice_id: string;
+  raised_at: string;
+  updated_at: string;
+}
+
+export interface DisputeEvent {
+  id: string;
+  side: "buyer" | "seller";
+  user_name: string | null;
+  kind: "raised" | "comment" | "proposal" | "accepted" | "declined" | "escalated" | "withdrawn";
+  amount: string | null;
+  message: string | null;
+  created_at: string;
+}
+
+export interface Dispute extends DisputeSummary {
+  description: string;
+  buyer_name: string;
+  seller_name: string;
+  supplier_invoice_number: string;
+  customer_invoice_number: string;
+  resolved_at: string | null;
+  waiting_for: "buyer" | "seller" | null;
+  credit_note_limit: string;
+  events: DisputeEvent[];
+}
+
+export interface DisputeInput {
+  supplier_invoice_id: string;
+  reason: DisputeReason;
+  description: string;
+  claimed_amount: string;
+}
 
 // Payables (supplier invoices and the three-way match) ------------------------
 
@@ -267,6 +330,8 @@ export interface SupplierInvoiceSummary {
   due_date: string;
   invoice_total: string;
   payable_total: string;
+  credited_amount: string; // credit note agreed in a dispute
+  amount_to_pay: string;   // payable total, but never more than the bill after the credit
   connected: boolean;
   created_at: string;
 }
@@ -299,6 +364,7 @@ export interface SupplierInvoice extends SupplierInvoiceSummary {
   rejection_reason: string | null;
   price_tolerance_percent: string;
   payment_approval_limit: string;
+  dispute: DisputeRef | null;
   lines: SupplierInvoiceLine[];
 }
 
@@ -369,6 +435,13 @@ export const api = {
     request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/${action}`),
   rejectSupplierInvoice: (alias: string, id: string, reason: string) =>
     request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/reject`, { reason }),
+
+  disputes: (alias: string) => getJson<DisputeSummary[]>(`${company(alias)}/disputes`),
+  dispute: (alias: string, id: string) => getJson<Dispute>(`${company(alias)}/disputes/${id}`),
+  raiseDispute: (alias: string, data: DisputeInput) => request<Dispute>("POST", `${company(alias)}/disputes`, data),
+  disputeAction: (alias: string, id: string, action: "propose" | "accept" | "decline" | "withdraw" | "escalate" | "comments",
+                  body: { credit?: string; message?: string | null }) =>
+    request<Dispute>("POST", `${company(alias)}/disputes/${id}/${action}`, body),
 };
 
 export function initials(name: string): string {

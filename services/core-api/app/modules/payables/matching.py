@@ -90,6 +90,15 @@ def rematch(connection: Connection, invoice_id: uuid.UUID) -> str:
         })
         all_matched = all_matched and result.status == "matched"
 
-    status = "matched" if all_matched else "exception"
+    # A credit note agreed in a dispute lowers what is owed: if what may be paid now covers the credited bill,
+    # the difference is explained and the invoice counts as matched.
+    totals = repositories.get_invoice(connection, invoice_id)
+    explained = totals.credited_amount > 0 and totals.payable_total >= totals.invoice_total - totals.credited_amount
+    status = "matched" if all_matched or explained else "exception"
     repositories.update_invoice(connection, invoice_id, {"status": status, "matched_at": func.now()})
     return status
+
+
+def amount_to_pay(invoice) -> Decimal:
+    """What will be paid: the matched amount, but never more than the bill after any agreed credit."""
+    return min(invoice.payable_total, invoice.invoice_total - invoice.credited_amount)

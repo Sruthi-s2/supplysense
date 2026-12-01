@@ -7,7 +7,8 @@ How a supplier invoice moves:
     (the connected supplier withdraws it) ──▶ cancelled
 
 Approving never changes what will be paid: the payable total from the match (only what was received, at the
-agreed price) is what gets paid, even for an exception. Above the AP payment approval limit (role setting
+agreed price) is what gets paid, even for an exception, and never more than the bill after a credit agreed in a
+dispute. While a dispute about the invoice is in progress it cannot be approved or paid. Above the AP payment approval limit (role setting
 ap / payment_approval_limit, default 1000) only an owner or admin may approve.
 """
 
@@ -20,9 +21,10 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from app.modules.companies.public import role_setting
+from app.modules.disputes.public import latest_dispute_for_supplier_invoice
 from app.modules.partners.public import get_partner
 from app.modules.payables import repositories
-from app.modules.payables.matching import OPEN_FOR_MATCHING, rematch, tolerance_percent
+from app.modules.payables.matching import OPEN_FOR_MATCHING, amount_to_pay, rematch, tolerance_percent
 from app.modules.payables.schemas import (
     InvoiceLineOut,
     RejectIn,
@@ -45,7 +47,7 @@ def payment_limit(company: CompanyContext) -> Decimal:
 
 
 def _summary(row) -> dict:
-    return {**row._mapping, "connected": row.source_invoice_id is not None}
+    return {**row._mapping, "connected": row.source_invoice_id is not None, "amount_to_pay": amount_to_pay(row)}
 
 
 # Reading -------------------------------------------------------------------
@@ -62,6 +64,7 @@ def get_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> SupplierInvoi
     lines = [InvoiceLineOut.model_validate(line) for line in repositories.get_lines(company.connection, invoice_id)]
     return SupplierInvoiceOut.model_validate({
         **_summary(invoice), "lines": lines,
+        "dispute": latest_dispute_for_supplier_invoice(company.connection, invoice_id),
         "price_tolerance_percent": tolerance_percent(company.connection, company.company_id),
         "payment_approval_limit": payment_limit(company),
     })
@@ -131,10 +134,12 @@ def recheck(company: CompanyContext, invoice_id: uuid.UUID) -> SupplierInvoiceOu
 def approve(company: CompanyContext, invoice_id: uuid.UUID) -> SupplierInvoiceOut:
     company.require_role(*AP_ROLES)
     invoice = _locked(company, invoice_id, allowed=("matched", "exception"), action="approved")
-    if invoice.payable_total <= 0:
+    _no_dispute_in_progress(company, invoice_id)
+    to_pay = amount_to_pay(invoice)
+    if to_pay <= 0:
         raise HTTPException(status.HTTP_409_CONFLICT, "Nothing is payable yet: no billed goods have been received")
     limit = payment_limit(company)
-    if invoice.payable_total > limit and not company.has_role(*UNLIMITED_ROLES):
+    if to_pay > limit and not company.has_role(*UNLIMITED_ROLES):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             f"Above your payment approval limit of {limit:,.2f}: an owner or admin must approve")
     repositories.update_invoice(company.connection, invoice_id, {
@@ -155,14 +160,20 @@ def pay(company: CompanyContext, invoice_id: uuid.UUID) -> SupplierInvoiceOut:
     """Record the payment of the approved payable total. A connected supplier sees its invoice as paid."""
     company.require_role(*AP_ROLES)
     invoice = _locked(company, invoice_id, allowed=("approved",), action="paid")
+    _no_dispute_in_progress(company, invoice_id)
+    to_pay = amount_to_pay(invoice)
     repositories.update_invoice(company.connection, invoice_id, {
-        "status": "paid", "paid_by": company.principal.user_id, "paid_at": func.now(),
-        "paid_amount": invoice.payable_total,
+        "status": "paid", "paid_by": company.principal.user_id, "paid_at": func.now(), "paid_amount": to_pay,
     })
     if invoice.source_invoice_id is not None:
-        mark_invoice_paid(company.connection, invoice.source_company_id, invoice.source_invoice_id,
-                          invoice.payable_total)
+        mark_invoice_paid(company.connection, invoice.source_company_id, invoice.source_invoice_id, to_pay)
     return get_invoice(company, invoice_id)
+
+
+def _no_dispute_in_progress(company: CompanyContext, invoice_id: uuid.UUID) -> None:
+    dispute = latest_dispute_for_supplier_invoice(company.connection, invoice_id)
+    if dispute is not None and dispute.status in ("open", "proposed"):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Dispute {dispute.number} is in progress: settle it first")
 
 
 def _locked(company: CompanyContext, invoice_id: uuid.UUID, *, allowed: tuple[str, ...], action: str):

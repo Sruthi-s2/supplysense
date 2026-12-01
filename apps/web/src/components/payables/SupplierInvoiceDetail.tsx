@@ -1,9 +1,11 @@
-import { ArrowLeft, Banknote, Link2, RefreshCw, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, Banknote, Link2, MessageSquareWarning, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { ApiError, api, type SIAction, type SupplierInvoice } from "@/api";
+import { RaiseDisputeDialog } from "@/components/disputes/RaiseDisputeDialog";
+import { DisputeStatusBadge } from "@/components/disputes/format";
 import { AP_ROLES, MatchBadge, SIStatusBadge } from "@/components/payables/format";
 import { formatDate, formatMoney, formatQuantity } from "@/components/purchasing/format";
 import { Fact } from "@/components/sales/format";
@@ -27,6 +29,7 @@ export function SupplierInvoiceDetail() {
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [rejecting, setRejecting] = useState(false);
+  const [disputing, setDisputing] = useState(false);
   const [reason, setReason] = useState("");
 
   const load = useCallback(async () => {
@@ -48,7 +51,10 @@ export function SupplierInvoiceDetail() {
 
   const canAct = company.canManage(...AP_ROLES);
   const open = ["received", "matched", "exception"].includes(invoice.status);
-  const short = Number(invoice.payable_total) < Number(invoice.invoice_total);
+  const short = Number(invoice.amount_to_pay) < Number(invoice.invoice_total) - Number(invoice.credited_amount);
+  const credited = Number(invoice.credited_amount) > 0;
+  const disputeInProgress = invoice.dispute !== null && ["open", "proposed"].includes(invoice.dispute.status);
+  const canDispute = canAct && invoice.connected && !disputeInProgress && ["matched", "exception"].includes(invoice.status);
   const money = (value: string | null) => (value === null ? "—" : formatMoney(value, invoice.currency));
 
   async function run(work: () => Promise<SupplierInvoice>, done: string) {
@@ -79,10 +85,13 @@ export function SupplierInvoiceDetail() {
           {canAct && (
             <div className="flex flex-wrap gap-2">
               {open && <Button variant="outline" disabled={busy} onClick={() => act("recheck")}><RefreshCw aria-hidden="true" /> Match again</Button>}
+              {canDispute && (
+                <Button variant="outline" onClick={() => setDisputing(true)}><MessageSquareWarning aria-hidden="true" /> Raise dispute</Button>
+              )}
               {open && <Button variant="outline" disabled={busy} onClick={() => { setReason(""); setRejecting(true); }}><X aria-hidden="true" /> Reject</Button>}
               {(invoice.status === "matched" || invoice.status === "exception") && (
-                <Button disabled={busy || Number(invoice.payable_total) <= 0} onClick={() => act("approve")}>
-                  <ShieldCheck aria-hidden="true" /> Approve {money(invoice.payable_total)}
+                <Button disabled={busy || disputeInProgress || Number(invoice.amount_to_pay) <= 0} onClick={() => act("approve")}>
+                  <ShieldCheck aria-hidden="true" /> Approve {money(invoice.amount_to_pay)}
                 </Button>
               )}
               {invoice.status === "approved" && (
@@ -95,19 +104,32 @@ export function SupplierInvoiceDetail() {
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Total label="Billed by the supplier" value={money(invoice.invoice_total)} />
-        <Total label="Payable after matching" value={money(invoice.payable_total)}
+        <Total label={credited ? "To pay after matching and credit" : "Payable after matching"} value={money(invoice.amount_to_pay)}
                tone={short ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400"} />
-        <Total label={invoice.paid_amount ? "Paid" : "Difference"}
-               value={invoice.paid_amount ? money(invoice.paid_amount)
-                 : money((Number(invoice.invoice_total) - Number(invoice.payable_total)).toFixed(2))} />
+        <Total label={invoice.paid_amount ? "Paid" : credited ? "Credit agreed in dispute" : "Difference"}
+               value={invoice.paid_amount ? money(invoice.paid_amount) : credited ? money(invoice.credited_amount)
+                 : money((Number(invoice.invoice_total) - Number(invoice.amount_to_pay)).toFixed(2))} />
       </div>
 
-      {invoice.status === "exception" && (
+      {invoice.dispute && (
+        <Card className={disputeInProgress ? "border-sky-600/30 bg-sky-500/5" : ""}>
+          <CardContent className="flex flex-wrap items-center gap-3 text-sm">
+            <span>Dispute</span>
+            <Button variant="link" className="h-auto p-0" onClick={() => navigate(`/c/${alias}/disputes/${invoice.dispute!.id}`)}>
+              {invoice.dispute.number}
+            </Button>
+            <DisputeStatusBadge status={invoice.dispute.status} escalated={invoice.dispute.escalated} />
+            {disputeInProgress && <span className="text-muted-foreground">The invoice cannot be approved or paid until it is settled.</span>}
+          </CardContent>
+        </Card>
+      )}
+      {invoice.status === "exception" && !disputeInProgress && (
         <Card className="border-amber-600/30 bg-amber-500/5">
           <CardContent className="text-sm">
             Something does not agree with the purchase order or the deliveries — see each line below. Approving pays only
             the payable amount: goods that arrived, at the agreed price (up to {Number(invoice.price_tolerance_percent)}% above
-            is accepted). Record a delivery and it is matched again by itself, or reject the invoice.
+            is accepted). Record a delivery and it is matched again by itself, raise a dispute{invoice.connected ? "" : " with the supplier"},
+            or reject the invoice.
           </CardContent>
         </Card>
       )}
@@ -197,6 +219,8 @@ export function SupplierInvoiceDetail() {
           </TableFooter>
         </Table>
       </Card>
+
+      {canDispute && <RaiseDisputeDialog alias={alias} invoice={invoice} open={disputing} onOpenChange={setDisputing} />}
 
       <Dialog open={rejecting} onOpenChange={setRejecting}>
         <DialogContent className="sm:max-w-md">

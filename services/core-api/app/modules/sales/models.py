@@ -154,6 +154,7 @@ class CustomerInvoice(Base):
         CheckConstraint("total >= 0", name="total_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
         CheckConstraint("due_date >= invoice_date", name="due_after_invoice"),
+        CheckConstraint("credit_amount >= 0 AND credit_amount <= total", name="credit_within_total"),
         Index(None, "company_id", "status"),
         Index(None, "sales_order_id"),
         {"schema": SCHEMA},
@@ -178,6 +179,7 @@ class CustomerInvoice(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)  # can be less than total
+    credit_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default=text("0"))  # agreed in a dispute
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

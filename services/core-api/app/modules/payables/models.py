@@ -91,6 +91,7 @@ class SupplierInvoice(Base):
         CheckConstraint("payable_total <= invoice_total", name="pay_at_most_invoiced"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_format"),
         CheckConstraint("due_date >= invoice_date", name="due_after_invoice"),
+        CheckConstraint("credited_amount >= 0 AND credited_amount <= invoice_total", name="credit_within_total"),
         CheckConstraint("(source_company_id IS NULL) = (source_invoice_id IS NULL)", name="source_complete"),
         CheckConstraint("created_by IS NOT NULL OR source_invoice_id IS NOT NULL", name="has_origin"),
         Index(None, "company_id", "status"),
@@ -113,6 +114,7 @@ class SupplierInvoice(Base):
     notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     invoice_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default=text("0"))
     payable_total: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default=text("0"))
+    credited_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), server_default=text("0"))  # credit note from a dispute
     matched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Set when the invoice came from a connected supplier's SupplySense invoice (both or neither).
     source_company_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)

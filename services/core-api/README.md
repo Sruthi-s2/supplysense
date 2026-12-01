@@ -61,6 +61,10 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/supplier-invoices` | Type in a bill from an offline supplier against a PO; matched at once (AP, owner or admin) |
 | `GET /companies/{company_alias}/supplier-invoices/{id}` | One invoice with the match result per line |
 | `POST /companies/{company_alias}/supplier-invoices/{id}/recheck` · `/approve` · `/reject` · `/pay` | Match again, approve the payable total, reject, record the payment |
+| `GET /companies/{company_alias}/disputes` | Disputes this company raised (buyer) or that were raised against it (seller) |
+| `POST /companies/{company_alias}/disputes` | Raise a dispute about a connected supplier's invoice (AP, owner or admin) |
+| `GET /companies/{company_alias}/disputes/{id}` | One dispute with its full history |
+| `POST /companies/{company_alias}/disputes/{id}/propose` · `/accept` · `/decline` · `/withdraw` · `/escalate` · `/comments` | Seller proposes a credit; buyer accepts, declines or withdraws; either side escalates or comments |
 
 ## Database migrations
 
@@ -92,6 +96,7 @@ docker compose run --rm core-api-migrate alembic check
 | purchasing | `purchasing` | `purchase_orders`, `purchase_order_lines`, `goods_receipts`, `goods_receipt_lines`, `document_numbers` |
 | sales | `sales` | `sales_orders`, `sales_order_lines`, `customer_invoices`, `customer_invoice_lines`, `document_numbers` |
 | payables | `payables` | `supplier_invoices`, `supplier_invoice_lines`, `document_numbers` |
+| disputes | `disputes` | `disputes`, `dispute_events`, `document_numbers` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
@@ -126,6 +131,13 @@ an exception for a person to decide. Approving above `ap / payment_approval_limi
 admin. An invoice issued to a connected customer arrives in their supplier invoices and is matched at once; their
 payment marks the seller's invoice paid with the amount actually paid. Recording a delivery re-matches open
 invoices for that PO.
+
+**Disputes** belong to two companies, like connection requests: one row, visible to the buyer and the seller.
+The seller proposes a credit and the buyer accepts it, so a person on each side has agreed. Accepting writes a credit
+note on the seller's invoice and lowers what the buyer owes; while a dispute is open the invoice cannot be paid or
+cancelled. Escalating hands it to owners and admins on both sides; a credit above the seller's
+`ar / credit_note_limit` (default 500) also needs an owner or admin. Dispute history (`dispute_events`) can be added
+to but never changed: the app account has no UPDATE or DELETE on it.
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.
