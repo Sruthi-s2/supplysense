@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import Connection, func, insert, select, text, update
 
 from app.modules.partners.public import find_connected_partner
-from app.modules.sales.models import SalesOrder, SalesOrderLine
+from app.modules.sales.models import CustomerInvoice, SalesOrder, SalesOrderLine
 from app.shared.tenancy import on_behalf_of
 
 
@@ -89,3 +89,13 @@ def cancel_for_purchase_order(connection: Connection, supplier_company_id: uuid.
         connection.execute(update(SalesOrder).where(SalesOrder.id == row.id)
                            .values(status="cancelled", cancelled_at=func.now(), updated_at=func.now()))
     return True
+
+
+def mark_invoice_paid(connection: Connection, seller_company_id: uuid.UUID, invoice_id: uuid.UUID,
+                      amount: Decimal) -> None:
+    """The connected customer paid this invoice (possibly less than billed: they pay only what they received)."""
+    with on_behalf_of(connection, seller_company_id):
+        connection.execute(
+            update(CustomerInvoice).where(CustomerInvoice.id == invoice_id, CustomerInvoice.status == "issued")
+            .values(status="paid", paid_at=func.now(), paid_amount=amount, updated_at=func.now())
+        )

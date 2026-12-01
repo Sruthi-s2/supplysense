@@ -1,4 +1,4 @@
-import { CheckCircle2, CircleDashed, FileCheck2, FileEdit, Inbox, Truck, XCircle } from "lucide-react";
+import { Banknote, CheckCircle2, CircleDashed, FileCheck2, FileEdit, Inbox, Truck, XCircle } from "lucide-react";
 
 import type { InvoiceStatus, SOStatus } from "@/api";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,8 @@ export const ORDER_STATUS = {
 
 export const INVOICE_STATUS = {
   draft: { label: "Draft", icon: FileEdit, className: MUTED },
-  issued: { label: "Issued", icon: FileCheck2, className: GREEN },
+  issued: { label: "Issued", icon: FileCheck2, className: SKY },
+  paid: { label: "Paid", icon: Banknote, className: GREEN },
   cancelled: { label: "Cancelled", icon: XCircle, className: `${MUTED} line-through` },
 } satisfies Record<InvoiceStatus, Look>;
 

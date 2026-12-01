@@ -7,6 +7,9 @@ import { CompanyHome } from "@/components/CompanyHome";
 import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
 import { PartnersPage } from "@/components/partners/PartnersPage";
+import { SupplierInvoiceDetail } from "@/components/payables/SupplierInvoiceDetail";
+import { SupplierInvoiceForm } from "@/components/payables/SupplierInvoiceForm";
+import { SupplierInvoicesPage } from "@/components/payables/SupplierInvoicesPage";
 import { PurchaseOrderDetail } from "@/components/purchasing/PurchaseOrderDetail";
 import { PurchaseOrderForm } from "@/components/purchasing/PurchaseOrderForm";
 import { PurchaseOrdersPage } from "@/components/purchasing/PurchaseOrdersPage";
@@ -62,6 +65,10 @@ export function App() {
         <Route path="c/:alias/sales-orders/:id" element={<SalesOrderDetail />} />
         <Route path="c/:alias/customer-invoices" element={<CustomerInvoicesPage />} />
         <Route path="c/:alias/customer-invoices/:id" element={<CustomerInvoiceDetail />} />
+        <Route path="c/:alias/supplier-invoices" element={<SupplierInvoicesPage />} />
+        <Route path="c/:alias/supplier-invoices/new" element={<SupplierInvoiceForm />} />
+        <Route path="c/:alias/supplier-invoices/:id" element={<SupplierInvoiceDetail />} />
+        <Route path="c/:alias/matching" element={<SupplierInvoicesPage mode="matching" />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>

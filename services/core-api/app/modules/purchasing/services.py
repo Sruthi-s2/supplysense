@@ -20,6 +20,7 @@ from sqlalchemy import func
 
 from app.modules.companies.public import role_setting
 from app.modules.partners.public import get_partner
+from app.modules.payables.public import rematch_purchase_order
 from app.modules.purchasing import repositories
 from app.modules.sales.public import HandoffRefused, IncomingLine, IncomingOrder, cancel_for_purchase_order, \
     receive_purchase_order
@@ -220,6 +221,7 @@ def receive_goods(company: CompanyContext, po_id: uuid.UUID, data: GoodsReceiptI
     lines = repositories.get_lines(company.connection, po_id)  # received_quantity is now updated by the trigger
     complete = all(line.received_quantity >= line.quantity for line in lines)
     repositories.update_order(company.connection, po_id, {"status": "received" if complete else "partially_received"})
+    rematch_purchase_order(company.connection, po_id)  # an invoice waiting for these goods may now match
     return get_order(company, po_id)
 
 

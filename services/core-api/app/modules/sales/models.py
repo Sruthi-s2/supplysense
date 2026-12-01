@@ -5,7 +5,7 @@ customer (their purchase order, sent through SupplySense) or is typed in by the 
 customer. A customer invoice bills the customer for a shipped order.
 
 Order flow:   new -> accepted -> shipped -> invoiced     (or rejected / cancelled)
-Invoice flow: draft -> issued                             (or cancelled)
+Invoice flow: draft -> issued -> paid                     (or cancelled)
 
 Totals are kept by database triggers (migration 0007), so they can never drift from the lines.
 
@@ -53,6 +53,7 @@ class OrderStatus(str, enum.Enum):
 class InvoiceStatus(str, enum.Enum):
     DRAFT = "draft"
     ISSUED = "issued"        # sent to the customer; collections will track payment
+    PAID = "paid"            # the customer paid (a connected customer's payment arrives by itself)
     CANCELLED = "cancelled"
 
 
@@ -175,6 +176,8 @@ class CustomerInvoice(Base):
     issued_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     issued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)  # can be less than total
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

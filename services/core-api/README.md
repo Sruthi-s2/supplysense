@@ -57,6 +57,10 @@ Interactive API docs: http://localhost:8001/docs
 | `GET /companies/{company_alias}/customer-invoices` | Customer invoices (`?status=`, `?q=`) |
 | `GET /companies/{company_alias}/customer-invoices/{id}` | One invoice with lines |
 | `POST /companies/{company_alias}/customer-invoices/{id}/issue` · `/cancel` | Issue (order becomes invoiced) or cancel |
+| `GET /companies/{company_alias}/supplier-invoices` | Supplier invoices (`?status=`, `?q=`) |
+| `POST /companies/{company_alias}/supplier-invoices` | Type in a bill from an offline supplier against a PO; matched at once (AP, owner or admin) |
+| `GET /companies/{company_alias}/supplier-invoices/{id}` | One invoice with the match result per line |
+| `POST /companies/{company_alias}/supplier-invoices/{id}/recheck` · `/approve` · `/reject` · `/pay` | Match again, approve the payable total, reject, record the payment |
 
 ## Database migrations
 
@@ -87,6 +91,7 @@ docker compose run --rm core-api-migrate alembic check
 | partners | `partners` | `partners`, `connection_requests` |
 | purchasing | `purchasing` | `purchase_orders`, `purchase_order_lines`, `goods_receipts`, `goods_receipt_lines`, `document_numbers` |
 | sales | `sales` | `sales_orders`, `sales_order_lines`, `customer_invoices`, `customer_invoice_lines`, `document_numbers` |
+| payables | `payables` | `supplier_invoices`, `supplier_invoice_lines`, `document_numbers` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
@@ -112,6 +117,15 @@ When a buyer sends a PO to a **connected** supplier, the supplier's new sales or
 invoice) shows on the buyer's PO as `supplier_status` (`purchasing/public.py`, written with the buyer as the
 context). Shipping does not record the buyer's delivery: the buyer still records the goods receipt. Both
 cross-company writes use `on_behalf_of` in `app/shared/tenancy.py`, the one helper for this.
+
+**Three-way match** (`app/modules/payables/matching.py`): each supplier invoice line is compared with its PO line
+(the agreed price) and the goods receipts (what arrived). Only received quantity not already billed on another
+invoice is payable, and a price up to the tolerance above the PO price is accepted (role setting
+`ap / price_tolerance_percent`, default 2%); above it the payable amount uses the PO price and the invoice becomes
+an exception for a person to decide. Approving above `ap / payment_approval_limit` (default 1000) needs an owner or
+admin. An invoice issued to a connected customer arrives in their supplier invoices and is matched at once; their
+payment marks the seller's invoice paid with the amount actually paid. Recording a delivery re-matches open
+invoices for that PO.
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.

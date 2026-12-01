@@ -1,3 +1,4 @@
 # Development-only helper scripts
 requests==2.32.5
 psycopg[binary]==3.3.9
+sqlalchemy==2.1.9   # the demo invoices are matched with the core API's own matching code

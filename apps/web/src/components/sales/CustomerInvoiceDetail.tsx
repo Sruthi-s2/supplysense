@@ -67,10 +67,18 @@ export function CustomerInvoiceDetail() {
           </div>
           {canInvoice && (
             <div className="flex flex-wrap gap-2">
-              {invoice.status === "draft" && (
+              {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) && (
+        <Card className="border-amber-600/30 bg-amber-500/5">
+          <CardContent className="text-sm">
+            {invoice.customer_name} paid {formatMoney(invoice.paid_amount, invoice.currency)} of {formatMoney(invoice.total, invoice.currency)}:
+            their three-way match pays only for goods they recorded as received, at the agreed price.
+          </CardContent>
+        </Card>
+      )}
+      {invoice.status === "draft" && (
                 <Button disabled={busy} onClick={() => act("issue")}><Send aria-hidden="true" /> Issue invoice</Button>
               )}
-              {invoice.status !== "cancelled" && (
+              {(invoice.status === "draft" || invoice.status === "issued") && (
                 <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() => setConfirmCancel(true)}>
                   <Ban aria-hidden="true" /> Cancel invoice
                 </Button>
@@ -80,6 +88,14 @@ export function CustomerInvoiceDetail() {
         </div>
       </div>
 
+      {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) && (
+        <Card className="border-amber-600/30 bg-amber-500/5">
+          <CardContent className="text-sm">
+            {invoice.customer_name} paid {formatMoney(invoice.paid_amount, invoice.currency)} of {formatMoney(invoice.total, invoice.currency)}:
+            their three-way match pays only for goods they recorded as received, at the agreed price.
+          </CardContent>
+        </Card>
+      )}
       {invoice.status === "draft" && (
         <p className="text-sm text-muted-foreground">A draft: check it, then issue it to send it to {invoice.customer_name}.</p>
       )}
@@ -98,6 +114,8 @@ export function CustomerInvoiceDetail() {
           <Fact label="Invoice date" value={formatDate(invoice.invoice_date)} />
           <Fact label="Due" value={formatDate(invoice.due_date)} />
           {invoice.issued_at && <Fact label="Issued on" value={formatDate(invoice.issued_at)} />}
+          {invoice.paid_at && <Fact label="Paid on" value={formatDate(invoice.paid_at)} />}
+          {invoice.paid_amount && <Fact label="Amount paid" value={formatMoney(invoice.paid_amount, invoice.currency)} />}
           {invoice.cancelled_at && <Fact label="Cancelled on" value={formatDate(invoice.cancelled_at)} />}
           {invoice.notes && <div className="sm:col-span-2 lg:col-span-4"><Fact label="Notes" value={invoice.notes} /></div>}
         </CardContent>

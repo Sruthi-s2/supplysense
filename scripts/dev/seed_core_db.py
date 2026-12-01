@@ -2,8 +2,9 @@
 
 DEVELOPMENT ONLY. Run after seed_keycloak.py: it reads the companies' and people's Keycloak ids,
 then writes companies.companies, companies.users, companies.memberships, companies.role_settings,
-partners.partners, partners.connection_requests, demo purchase orders with their deliveries, and demo sales
-orders with their invoices (including Corner Cup's purchase orders arriving at Ember Roasters).
+partners.partners, partners.connection_requests, demo purchase orders with their deliveries, demo sales
+orders with their invoices (including Corner Cup's purchase orders arriving at Ember Roasters), and demo
+supplier invoices, matched with the core API's own three-way match (services/core-api/app/modules/payables).
 
 It connects as the restricted core_app account, so it goes through row-level security like the API does:
 each company's rows are written with that company set as the context.
@@ -18,6 +19,7 @@ from __future__ import annotations
 
 import json
 import sys
+from pathlib import Path
 
 import psycopg
 
@@ -95,6 +97,18 @@ MANUAL_SALES_ORDERS = [
      [("Decaf Colombia, 1 kg bags", 6, "bag", 20.50)]),
 ]
 SELLER = {"ember-roasters": ("dana", "dana")}  # company -> (who handles orders, who invoices)
+
+# Bills typed in from offline suppliers: (company, PO's first line, their invoice number, days ago,
+# billed (quantity, unit price) per PO line, paid?). Matched after seeding; "paid" ones are then approved and paid.
+SUPPLIER_INVOICES = [
+    # +1.6% on the price: inside the 2% tolerance, so it matches; already paid.
+    ("ember-roasters", "Ethiopia Yirgacheffe green beans", "HCG-2207", 30, [(120, 9.25)], True),
+    # Bills the Brazil beans too, but they have not arrived: an exception that pays only the Colombia beans.
+    ("ember-roasters", "Colombia Huila green beans", "HCG-2231", 5, [(100, 8.25), (60, 6.40)], False),
+    # Oat milk 6% above the agreed price: an exception that pays the PO price.
+    ("corner-cup", "Whole milk", "DF-7781", 10, [(300, 1.10), (120, 2.55)], False),
+]
+PAYER = {"ember-roasters": "priya", "corner-cup": "maya"}  # approves and pays the demo bills that are paid
 
 
 def set_context(cursor, company_id=None, user_id=None) -> None:
@@ -209,6 +223,12 @@ def main() -> None:
         print("Sales orders")
         deliver_sent_purchase_orders(cursor, company_ids, people)
         add_manual_sales_orders(cursor, company_ids, people)
+
+        print("Supplier invoices")
+        deliver_issued_invoices(cursor, company_ids)
+        add_supplier_invoices(cursor, company_ids, people)
+
+    match_and_pay(env, company_ids, people)
 
     print("\nsam has no company roles: platform admins manage companies, they do not work inside them.")
 
@@ -419,6 +439,126 @@ def insert_invoice(cursor, company_id, order_id, customer_id, customer_name, ref
         "FROM sales.sales_order_lines WHERE sales_order_id = %s",
         (invoice_id, order_id),
     )
+
+
+
+def deliver_issued_invoices(cursor, company_ids) -> None:
+    """Each issued invoice to a connected customer becomes the customer's supplier invoice (as the app does).
+
+    Written with status "received"; match_and_pay() then matches it with the app's own code.
+    """
+    for seller_alias, seller_id in company_ids.items():
+        set_context(cursor, company_id=seller_id)
+        cursor.execute(
+            "SELECT i.id, i.number, i.currency, i.invoice_date, i.due_date, o.source_company_id, "
+            "o.source_purchase_order_id FROM sales.customer_invoices i JOIN sales.sales_orders o ON o.id = i.sales_order_id "
+            "WHERE i.status IN ('issued', 'paid') AND o.source_purchase_order_id IS NOT NULL ORDER BY i.created_at"
+        )
+        for invoice_id, number, currency, invoice_date, due_date, buyer_id, po_id in cursor.fetchall():
+            set_context(cursor, company_id=seller_id)
+            cursor.execute(
+                "SELECT l.description, l.quantity, l.unit, l.unit_price, o.source_line_id "
+                "FROM sales.customer_invoice_lines l LEFT JOIN sales.sales_order_lines o ON o.id = l.sales_order_line_id "
+                "WHERE l.invoice_id = %s ORDER BY l.line_no", (invoice_id,))
+            lines = cursor.fetchall()
+
+            set_context(cursor, company_id=buyer_id)
+            cursor.execute("SELECT 1 FROM payables.supplier_invoices WHERE source_invoice_id = %s", (invoice_id,))
+            if cursor.fetchone():
+                continue
+            cursor.execute("SELECT id, name FROM partners.partners WHERE linked_company_id = %s "
+                           "AND connection_status = 'connected'", (seller_id,))
+            partner_id, supplier_name = cursor.fetchone()
+            cursor.execute("SELECT number FROM purchasing.purchase_orders WHERE id = %s", (po_id,))
+            po_number = cursor.fetchone()[0]
+            si_id = insert_supplier_invoice(cursor, buyer_id, number, partner_id, supplier_name, po_id, po_number,
+                                            currency, invoice_date, due_date, None, (seller_id, invoice_id))
+            insert_supplier_invoice_lines(cursor, buyer_id, si_id,
+                                          [(source_line, d, q, u, p) for d, q, u, p, source_line in lines])
+            print(f"  + {next(a for a, i in company_ids.items() if i == buyer_id)}: {number} from {seller_alias}")
+
+
+def add_supplier_invoices(cursor, company_ids, people) -> None:
+    for alias, first_line, their_number, days_ago, billed, _ in SUPPLIER_INVOICES:
+        company_id = company_ids[alias]
+        set_context(cursor, company_id=company_id)
+        cursor.execute(
+            "SELECT po.id, po.number, po.partner_id, po.supplier_name, po.currency, p.payment_terms_days "
+            "FROM purchasing.purchase_orders po JOIN purchasing.purchase_order_lines l ON l.purchase_order_id = po.id "
+            "JOIN partners.partners p ON p.id = po.partner_id WHERE l.line_no = 1 AND l.description = %s",
+            (first_line,))
+        po_id, po_number, partner_id, supplier_name, currency, terms = cursor.fetchone()
+        cursor.execute("SELECT 1 FROM payables.supplier_invoices WHERE partner_id = %s AND supplier_invoice_number = %s",
+                       (partner_id, their_number))
+        if cursor.fetchone():
+            print(f"  = {alias}: {their_number} from {supplier_name} already exists")
+            continue
+        cursor.execute("SELECT id, description, unit FROM purchasing.purchase_order_lines "
+                       "WHERE purchase_order_id = %s ORDER BY line_no", (po_id,))
+        po_lines = cursor.fetchall()
+        cursor.execute("SELECT current_date - %s::int, current_date - %s::int + %s::int", (days_ago, days_ago, terms))
+        invoice_date, due_date = cursor.fetchone()
+        si_id = insert_supplier_invoice(cursor, company_id, their_number, partner_id, supplier_name, po_id, po_number,
+                                        currency, invoice_date, due_date, people[PAYER[alias]][0], (None, None))
+        insert_supplier_invoice_lines(cursor, company_id, si_id, [
+            (line_id, description, quantity, unit, price)
+            for (line_id, description, unit), (quantity, price) in zip(po_lines, billed)
+        ])
+        print(f"  + {alias}: {their_number} from {supplier_name}")
+
+
+def insert_supplier_invoice(cursor, company_id, their_number, partner_id, supplier_name, po_id, po_number, currency,
+                            invoice_date, due_date, created_by, source):
+    cursor.execute(
+        "INSERT INTO payables.supplier_invoices (company_id, number, supplier_invoice_number, partner_id, supplier_name, "
+        "purchase_order_id, purchase_order_number, currency, invoice_date, due_date, created_by, source_company_id, "
+        "source_invoice_id) VALUES (%s, payables.next_number('SI'), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "RETURNING id",
+        (company_id, their_number, partner_id, supplier_name, po_id, po_number, currency, invoice_date, due_date,
+         created_by, *source),
+    )
+    return cursor.fetchone()[0]
+
+
+def insert_supplier_invoice_lines(cursor, company_id, invoice_id, lines) -> None:
+    """lines: (PO line id or None, description, quantity, unit, unit price)."""
+    for line_no, (po_line_id, description, quantity, unit, price) in enumerate(lines, start=1):
+        cursor.execute(
+            "INSERT INTO payables.supplier_invoice_lines (company_id, invoice_id, line_no, purchase_order_line_id, "
+            "description, quantity, unit, unit_price) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            (company_id, invoice_id, line_no, po_line_id, description, quantity, unit, price),
+        )
+
+
+def match_and_pay(env, company_ids, people) -> None:
+    """Match every open supplier invoice with the core API's own code, then approve and pay the demo's paid ones."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services" / "core-api"))
+    from sqlalchemy import create_engine, text  # noqa: PLC0415  (only needed here)
+
+    from app.modules.payables.public import rematch_open_invoices  # noqa: PLC0415
+    from app.shared.tenancy import set_tenant_context  # noqa: PLC0415
+
+    url = (f"postgresql+psycopg://core_app:{env['CORE_DB_APP_PASSWORD']}@localhost:5432/"
+           f"{env.get('POSTGRES_DB', 'supplysense')}")
+    engine = create_engine(url)
+    print("Matching supplier invoices")
+    with engine.begin() as connection:
+        for alias, company_id in company_ids.items():
+            set_tenant_context(connection, company_id=company_id)
+            count = rematch_open_invoices(connection)
+            if count:
+                print(f"  ~ {alias}: {count} open invoice(s) matched")
+            for paid_alias, _, their_number, _, _, paid in SUPPLIER_INVOICES:
+                if paid_alias != alias or not paid:
+                    continue
+                payer = people[PAYER[alias]][0]
+                done = connection.execute(text(
+                    "UPDATE payables.supplier_invoices SET status = 'paid', approved_by = :u, approved_at = now(), "
+                    "paid_by = :u, paid_at = now(), paid_amount = payable_total WHERE supplier_invoice_number = :n "
+                    "AND status = 'matched'"), {"u": payer, "n": their_number}).rowcount
+                if done:
+                    print(f"  + {alias}: {their_number} approved and paid")
+    engine.dispose()
 
 
 if __name__ == "__main__":

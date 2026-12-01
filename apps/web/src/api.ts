@@ -172,7 +172,7 @@ export type POAction = "submit" | "approve" | "reject" | "send" | "cancel";
 // Sales -------------------------------------------------------------------------
 
 export type SOStatus = "new" | "accepted" | "rejected" | "shipped" | "invoiced" | "cancelled";
-export type InvoiceStatus = "draft" | "issued" | "cancelled";
+export type InvoiceStatus = "draft" | "issued" | "paid" | "cancelled";
 
 export interface SOLine {
   id: string;
@@ -233,6 +233,8 @@ export interface CustomerInvoice extends InvoiceSummary {
   issued_by: string | null;
   issued_at: string | null;
   cancelled_at: string | null;
+  paid_at: string | null;
+  paid_amount: string | null; // a connected customer pays only what they received
   lines: (SOLine & { sales_order_line_id: string | null })[];
 }
 
@@ -245,6 +247,71 @@ export interface SalesOrderInput {
 }
 
 export type SOAction = "accept" | "ship" | "cancel";
+
+// Payables (supplier invoices and the three-way match) ------------------------
+
+export type SIStatus = "received" | "matched" | "exception" | "approved" | "paid" | "rejected" | "cancelled";
+export type MatchStatus = "matched" | "not_received" | "price_over" | "not_on_po";
+
+export interface SupplierInvoiceSummary {
+  id: string;
+  number: string;
+  supplier_invoice_number: string;
+  partner_id: string;
+  supplier_name: string;
+  purchase_order_id: string;
+  purchase_order_number: string;
+  status: SIStatus;
+  currency: string;
+  invoice_date: string;
+  due_date: string;
+  invoice_total: string;
+  payable_total: string;
+  connected: boolean;
+  created_at: string;
+}
+
+export interface SupplierInvoiceLine {
+  id: string;
+  line_no: number;
+  purchase_order_line_id: string | null;
+  description: string;
+  quantity: string;
+  unit: string;
+  unit_price: string;
+  amount: string;
+  po_unit_price: string | null;
+  matched_quantity: string;
+  payable_amount: string;
+  match_status: MatchStatus | null;
+  match_note: string | null;
+}
+
+export interface SupplierInvoice extends SupplierInvoiceSummary {
+  notes: string | null;
+  matched_at: string | null;
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  paid_by: string | null;
+  paid_at: string | null;
+  paid_amount: string | null;
+  rejection_reason: string | null;
+  price_tolerance_percent: string;
+  payment_approval_limit: string;
+  lines: SupplierInvoiceLine[];
+}
+
+export interface SupplierInvoiceInput {
+  purchase_order_id: string;
+  supplier_invoice_number: string;
+  invoice_date: string;
+  due_date: string | null;
+  notes: string | null;
+  lines: { purchase_order_line_id: string; quantity: string; unit_price: string }[];
+}
+
+export type SIAction = "recheck" | "approve" | "pay";
 
 const company = (alias: string) => `/api/companies/${encodeURIComponent(alias)}`;
 
@@ -293,6 +360,15 @@ export const api = {
   customerInvoice: (alias: string, id: string) => getJson<CustomerInvoice>(`${company(alias)}/customer-invoices/${id}`),
   invoiceAction: (alias: string, id: string, action: "issue" | "cancel") =>
     request<CustomerInvoice>("POST", `${company(alias)}/customer-invoices/${id}/${action}`),
+
+  supplierInvoices: (alias: string) => getJson<SupplierInvoiceSummary[]>(`${company(alias)}/supplier-invoices`),
+  supplierInvoice: (alias: string, id: string) => getJson<SupplierInvoice>(`${company(alias)}/supplier-invoices/${id}`),
+  createSupplierInvoice: (alias: string, data: SupplierInvoiceInput) =>
+    request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices`, data),
+  supplierInvoiceAction: (alias: string, id: string, action: SIAction) =>
+    request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/${action}`),
+  rejectSupplierInvoice: (alias: string, id: string, reason: string) =>
+    request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/reject`, { reason }),
 };
 
 export function initials(name: string): string {

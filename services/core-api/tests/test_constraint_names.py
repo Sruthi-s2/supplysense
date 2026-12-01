@@ -4,6 +4,7 @@ import app.modules.companies.models  # noqa: F401
 import app.modules.partners.models  # noqa: F401
 import app.modules.purchasing.models  # noqa: F401
 import app.modules.sales.models  # noqa: F401
+import app.modules.payables.models  # noqa: F401
 from app.shared.models import Base
 
 

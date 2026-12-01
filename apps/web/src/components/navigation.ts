@@ -31,7 +31,7 @@ export const NAVIGATION: NavGroup[] = [
     label: "Buy",
     items: [
       { title: "Purchase orders", icon: ShoppingCart, path: "purchase-orders" },
-      { title: "Supplier invoices", icon: FileText },
+      { title: "Supplier invoices", icon: FileText, path: "supplier-invoices" },
     ],
   },
   {
@@ -44,7 +44,7 @@ export const NAVIGATION: NavGroup[] = [
   {
     label: "Money",
     items: [
-      { title: "Matching", icon: ArrowLeftRight },
+      { title: "Matching", icon: ArrowLeftRight, path: "matching" },
       { title: "Collections", icon: HandCoins },
       { title: "Disputes", icon: MessageSquareWarning },
     ],

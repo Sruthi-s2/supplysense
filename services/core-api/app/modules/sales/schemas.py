@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.modules.purchasing.schemas import LineIn
 
 OrderStatusName = Literal["new", "accepted", "rejected", "shipped", "invoiced", "cancelled"]
-InvoiceStatusName = Literal["draft", "issued", "cancelled"]
+InvoiceStatusName = Literal["draft", "issued", "paid", "cancelled"]
 
 
 class SalesOrderIn(BaseModel):
@@ -93,6 +93,8 @@ class InvoiceOut(InvoiceSummary):
     issued_by: uuid.UUID | None
     issued_at: datetime | None
     cancelled_at: datetime | None
+    paid_at: datetime | None
+    paid_amount: Decimal | None  # a connected customer pays only what they received
     lines: list[InvoiceLineOut]
 
 
