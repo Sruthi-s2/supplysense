@@ -107,3 +107,65 @@ def apply_credit_note(connection: Connection, seller_company_id: uuid.UUID, invo
     with on_behalf_of(connection, seller_company_id):
         connection.execute(update(CustomerInvoice).where(CustomerInvoice.id == invoice_id)
                            .values(credit_amount=credit, updated_at=func.now()))
+
+
+# For the collections module -----------------------------------------------------
+
+class PaymentRefused(Exception):
+    """The payment cannot be recorded; the message is safe to show."""
+
+
+@dataclass(frozen=True)
+class OpenInvoice:
+    """An issued customer invoice that is not fully paid yet."""
+
+    id: uuid.UUID
+    number: str
+    partner_id: uuid.UUID
+    customer_name: str
+    customer_reference: str | None
+    currency: str
+    invoice_date: date
+    due_date: date
+    total: Decimal
+    credit_amount: Decimal
+    paid_amount: Decimal
+    connected: bool  # a connected customer's payment arrives through SupplySense
+
+    @property
+    def outstanding(self) -> Decimal:
+        return self.total - self.credit_amount - self.paid_amount
+
+
+def open_invoices(connection: Connection) -> list[OpenInvoice]:
+    """The current company's issued invoices with something still to pay, oldest due date first."""
+    rows = connection.execute(
+        select(CustomerInvoice.id, CustomerInvoice.number, CustomerInvoice.partner_id, CustomerInvoice.customer_name,
+               CustomerInvoice.customer_reference, CustomerInvoice.currency, CustomerInvoice.invoice_date,
+               CustomerInvoice.due_date, CustomerInvoice.total, CustomerInvoice.credit_amount,
+               func.coalesce(CustomerInvoice.paid_amount, 0).label("paid"),
+               SalesOrder.source_purchase_order_id.is_not(None).label("connected"))
+        .join(SalesOrder, SalesOrder.id == CustomerInvoice.sales_order_id)
+        .where(CustomerInvoice.status == "issued")
+        .order_by(CustomerInvoice.due_date, CustomerInvoice.number)
+    ).all()
+    invoices = [OpenInvoice(*row) for row in rows]
+    return [invoice for invoice in invoices if invoice.outstanding > 0]
+
+
+def record_customer_payment(connection: Connection, invoice_id: uuid.UUID, amount: Decimal) -> str:
+    """Record money received from an offline customer. Returns the invoice status (issued, or paid when settled)."""
+    invoice = next((i for i in open_invoices(connection) if i.id == invoice_id), None)
+    if invoice is None:
+        raise PaymentRefused("Only an issued invoice with something still to pay can receive a payment")
+    if invoice.connected:
+        raise PaymentRefused(f"{invoice.customer_name} is connected: their payment arrives through SupplySense")
+    if amount > invoice.outstanding:
+        raise PaymentRefused(f"Only {invoice.outstanding:,.2f} is still to pay")
+    settled = amount == invoice.outstanding
+    connection.execute(
+        update(CustomerInvoice).where(CustomerInvoice.id == invoice_id)
+        .values(paid_amount=invoice.paid_amount + amount, paid_at=func.now(), updated_at=func.now(),
+                **({"status": "paid"} if settled else {}))
+    )
+    return "paid" if settled else "issued"

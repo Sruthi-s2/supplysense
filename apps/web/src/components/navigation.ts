@@ -45,7 +45,7 @@ export const NAVIGATION: NavGroup[] = [
     label: "Money",
     items: [
       { title: "Matching", icon: ArrowLeftRight, path: "matching" },
-      { title: "Collections", icon: HandCoins },
+      { title: "Collections", icon: HandCoins, path: "collections" },
       { title: "Disputes", icon: MessageSquareWarning, path: "disputes" },
     ],
   },

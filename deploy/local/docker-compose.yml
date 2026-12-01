@@ -96,6 +96,9 @@ services:
       CORE_API_KEYCLOAK_JWKS_URL: http://keycloak:8080/realms/supplysense/protocol/openid-connect/certs
       # supplysense-dev-cli is accepted only locally (scripts/dev/show_token.py); never in the cloud.
       CORE_API_ALLOWED_CLIENTS: supplysense-web,supplysense-dev-cli
+      # Payment reminders are emailed to Mailpit, which catches them: read them at http://localhost:8025
+      CORE_API_SMTP_HOST: mailpit
+      CORE_API_SMTP_PORT: "1025"
     ports:
       - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
     healthcheck:

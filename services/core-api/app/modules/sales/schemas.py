@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.collections.public import ReminderRef
 from app.modules.disputes.public import DisputeRef
 
 from app.modules.purchasing.schemas import LineIn
@@ -90,6 +91,7 @@ class InvoiceSummary(BaseModel):
 
 class InvoiceOut(InvoiceSummary):
     sales_order_number: str
+    connected: bool  # the customer is connected: their payment arrives through SupplySense
     notes: str | None
     created_by: uuid.UUID
     issued_by: uuid.UUID | None
@@ -99,6 +101,7 @@ class InvoiceOut(InvoiceSummary):
     paid_amount: Decimal | None  # a connected customer pays only what they received
     credit_amount: Decimal       # credit note agreed in a dispute
     dispute: DisputeRef | None   # the latest dispute about this invoice
+    reminders: list[ReminderRef]  # payment reminders sent (collections)
     lines: list[InvoiceLineOut]
 
 

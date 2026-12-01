@@ -1,15 +1,18 @@
-import { ArrowLeft, Ban, Send } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, BellRing, Send } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { ApiError, api, type CustomerInvoice } from "@/api";
 import { formatDate, formatMoney, formatQuantity } from "@/components/purchasing/format";
+import { AR_ROLES, STAGES } from "@/components/collections/format";
 import { DisputeStatusBadge } from "@/components/disputes/format";
 import { Fact, INVOICE_ROLES, InvoiceStatusBadge } from "@/components/sales/format";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useCompany } from "@/hooks/use-company";
@@ -22,6 +25,8 @@ export function CustomerInvoiceDetail() {
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [amount, setAmount] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -41,6 +46,22 @@ export function CustomerInvoiceDetail() {
   if (company.kind === "loading" || invoice === null) return <Skeleton className="h-96" />;
 
   const canInvoice = company.canManage(...INVOICE_ROLES);
+  const outstanding = Number(invoice.total) - Number(invoice.credit_amount) - Number(invoice.paid_amount ?? 0);
+  const canRecordPayment = invoice.status === "issued" && !invoice.connected && company.canManage(...AR_ROLES) && outstanding > 0;
+
+  async function recordPayment() {
+    setBusy(true);
+    try {
+      const result = await api.recordPayment(alias, id, Number(amount).toFixed(2));
+      toast.success(result.status === "paid" ? "Payment recorded — the invoice is paid" : "Part-payment recorded");
+      setPaying(false);
+      await load();
+    } catch (failure) {
+      toast.error(failure instanceof ApiError ? failure.message : "Could not record the payment.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function act(action: "issue" | "cancel") {
     setBusy(true);
@@ -68,27 +89,13 @@ export function CustomerInvoiceDetail() {
           </div>
           {canInvoice && (
             <div className="flex flex-wrap gap-2">
-              {invoice.status === "paid" && invoice.paid_amount && Number(invoice.paid_amount) < Number(invoice.total) - Number(invoice.credit_amount) && (
-        <Card className="border-amber-600/30 bg-amber-500/5">
-          <CardContent className="text-sm">
-            {invoice.customer_name} paid {formatMoney(invoice.paid_amount, invoice.currency)} of {formatMoney(invoice.total, invoice.currency)}:
-            their three-way match pays only for goods they recorded as received, at the agreed price.
-          </CardContent>
-        </Card>
-      )}
-      {invoice.dispute && (
-        <Card className={["open", "proposed"].includes(invoice.dispute.status) ? "border-amber-600/30 bg-amber-500/5" : ""}>
-          <CardContent className="flex flex-wrap items-center gap-3 text-sm">
-            <span>{invoice.customer_name} raised dispute</span>
-            <Button variant="link" className="h-auto p-0" onClick={() => navigate(`/c/${alias}/disputes/${invoice.dispute!.id}`)}>
-              {invoice.dispute.number}
-            </Button>
-            <DisputeStatusBadge status={invoice.dispute.status} escalated={invoice.dispute.escalated} />
-          </CardContent>
-        </Card>
-      )}
-      {invoice.status === "draft" && (
+              {invoice.status === "draft" && (
                 <Button disabled={busy} onClick={() => act("issue")}><Send aria-hidden="true" /> Issue invoice</Button>
+              )}
+              {canRecordPayment && (
+                <Button disabled={busy} onClick={() => { setAmount(outstanding.toFixed(2)); setPaying(true); }}>
+                  <Banknote aria-hidden="true" /> Record payment
+                </Button>
               )}
               {(invoice.status === "draft" || invoice.status === "issued") && (
                 <Button variant="ghost" className="text-destructive" disabled={busy} onClick={() => setConfirmCancel(true)}>
@@ -140,6 +147,7 @@ export function CustomerInvoiceDetail() {
           {invoice.paid_at && <Fact label="Paid on" value={formatDate(invoice.paid_at)} />}
           {invoice.paid_amount && <Fact label="Amount paid" value={formatMoney(invoice.paid_amount, invoice.currency)} />}
           {Number(invoice.credit_amount) > 0 && <Fact label="Credit note" value={formatMoney(invoice.credit_amount, invoice.currency)} />}
+          {invoice.status === "issued" && <Fact label="Still to pay" value={formatMoney(outstanding, invoice.currency)} />}
           {invoice.cancelled_at && <Fact label="Cancelled on" value={formatDate(invoice.cancelled_at)} />}
           {invoice.notes && <div className="sm:col-span-2 lg:col-span-4"><Fact label="Notes" value={invoice.notes} /></div>}
         </CardContent>
@@ -175,6 +183,44 @@ export function CustomerInvoiceDetail() {
           </TableFooter>
         </Table>
       </Card>
+
+      {invoice.reminders.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><BellRing className="size-4" aria-hidden="true" /> Payment reminders</CardTitle>
+            <CardDescription>Sent by Collections. Each stage is sent once.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="space-y-2 text-sm">
+              {invoice.reminders.map((r) => (
+                <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-2 rounded-md border p-3">
+                  <span><span className="font-medium">{STAGES[r.stage]}</span> · {r.subject}</span>
+                  <span className="text-muted-foreground">
+                    {formatDate(r.created_at)} · {r.delivery === "email" ? `emailed to ${r.sent_to}` : r.delivery === "no_email" ? "no email address: recorded only" : "email not sent: recorded only"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={paying} onOpenChange={setPaying}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Record a payment for {invoice.number}</DialogTitle>
+            <DialogDescription>Money received from {invoice.customer_name}. {formatMoney(outstanding, invoice.currency)} is still to pay; a smaller amount is a part-payment.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-2">
+            <Label htmlFor="payment-amount">Amount received</Label>
+            <Input id="payment-amount" type="number" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPaying(false)}>Cancel</Button>
+            <Button disabled={busy || !(Number(amount) > 0) || Number(amount) > outstanding + 0.001} onClick={recordPayment}>Record payment</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={confirmCancel} onOpenChange={setConfirmCancel}>
         <DialogContent className="sm:max-w-md">

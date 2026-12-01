@@ -65,6 +65,9 @@ Interactive API docs: http://localhost:8001/docs
 | `POST /companies/{company_alias}/disputes` | Raise a dispute about a connected supplier's invoice (AP, owner or admin) |
 | `GET /companies/{company_alias}/disputes/{id}` | One dispute with its full history |
 | `POST /companies/{company_alias}/disputes/{id}/propose` · `/accept` · `/decline` · `/withdraw` · `/escalate` · `/comments` | Seller proposes a credit; buyer accepts, declines or withdraws; either side escalates or comments |
+| `GET /companies/{company_alias}/collections` | Unpaid customer invoices: outstanding amount, days overdue, aging buckets, last and next reminder (`?as_of=` to pretend another day) |
+| `POST /companies/{company_alias}/collections/reminders/run` | Send the reminders that are due (AR, owner or admin); safe to repeat |
+| `POST /companies/{company_alias}/collections/invoices/{id}/payments` | Record a payment from an offline customer (partial or full) |
 
 ## Database migrations
 
@@ -97,6 +100,7 @@ docker compose run --rm core-api-migrate alembic check
 | sales | `sales` | `sales_orders`, `sales_order_lines`, `customer_invoices`, `customer_invoice_lines`, `document_numbers` |
 | payables | `payables` | `supplier_invoices`, `supplier_invoice_lines`, `document_numbers` |
 | disputes | `disputes` | `disputes`, `dispute_events`, `document_numbers` |
+| collections | `collections` | `reminders` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
@@ -138,6 +142,16 @@ note on the seller's invoice and lowers what the buyer owes; while a dispute is 
 cancelled. Escalating hands it to owners and admins on both sides; a credit above the seller's
 `ar / credit_note_limit` (default 500) also needs an owner or admin. Dispute history (`dispute_events`) can be added
 to but never changed: the app account has no UPDATE or DELETE on it.
+
+**Collections**: an issued invoice is reminded 3 days before its due date, on it, and 7, 14 and 30 days after.
+Each run sends only the latest stage reached that was not sent yet (missed stages are skipped, never piled up),
+and a stage is never sent twice (unique invoice + stage). Reminders are emailed to the customer's contact address
+(locally to Mailpit, http://localhost:8025) and always recorded; they cannot be edited afterwards. The daily job
+`python -m app.jobs.send_reminders` does the same for every company (a Kubernetes CronJob in the cloud):
+
+```bash
+docker compose run --rm core-api python -m app.jobs.send_reminders
+```
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.

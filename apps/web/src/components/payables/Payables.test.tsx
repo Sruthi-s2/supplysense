@@ -49,6 +49,7 @@ function renderAt(url: string) {
         <Route path="/c/:alias/supplier-invoices" element={<SupplierInvoicesPage />} />
         <Route path="/c/:alias/matching" element={<SupplierInvoicesPage mode="matching" />} />
         <Route path="/c/:alias/supplier-invoices/:id" element={<SupplierInvoiceDetail />} />
+        <Route path="/c/:alias/disputes/:id" element={<p>Dispute page</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -94,6 +95,7 @@ describe("Supplier invoice page", () => {
     expect(screen.getByLabelText("Amount claimed")).toHaveValue(25);
     await userEvent.type(screen.getByLabelText("What went wrong"), "2 kg missing");
     await userEvent.click(screen.getByRole("button", { name: "Raise dispute" }));
+    expect(await screen.findByText("Dispute page")).toBeInTheDocument();
     expect(calls.find((c) => c.method === "POST" && c.path.endsWith("/disputes"))?.body).toEqual({
       supplier_invoice_id: "si1", reason: "short_delivery", description: "2 kg missing", claimed_amount: "25.00",
     });

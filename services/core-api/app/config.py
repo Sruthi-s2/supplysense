@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     # Apps (Keycloak clients) whose tokens are accepted, comma separated ("azp" claim).
     allowed_clients: str = "supplysense-web"
 
+    # Outgoing email (payment reminders). Empty host = email is off: reminders are recorded but not sent.
+    # Locally Docker Compose points this at Mailpit, which catches every message (http://localhost:8025).
+    smtp_host: str = ""
+    smtp_port: int = 1025
+    mail_from: str = "billing@supplysense.local"
+
     @property
     def allowed_client_ids(self) -> frozenset[str]:
         return frozenset(client.strip() for client in self.allowed_clients.split(",") if client.strip())

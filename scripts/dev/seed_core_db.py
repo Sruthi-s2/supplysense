@@ -96,6 +96,9 @@ MANUAL_SALES_ORDERS = [
      [("House espresso blend, 1 kg bags", 12, "bag", 19.00)]),
     ("ember-roasters", "Blue Door Cafe", "Email 28 Nov", "accepted", 2,
      [("Decaf Colombia, 1 kg bags", 6, "bag", 20.50)]),
+    # Invoiced 47 days ago on 30 days' terms: about 17 days overdue, so Collections has a reminder to send.
+    ("ember-roasters", "Blue Door Cafe", "Email 15 Oct", "invoiced", 50,
+     [("Espresso blend, 1 kg bags", 12, "bag", 19.00)]),
 ]
 SELLER = {"ember-roasters": ("dana", "dana")}  # company -> (who handles orders, who invoices)
 

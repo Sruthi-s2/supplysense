@@ -19,15 +19,17 @@ class PartnerSummary:
     active: bool
     linked_company_id: uuid.UUID | None
     connected: bool  # both companies use SupplySense and agreed to connect: documents flow directly
+    contact_email: str | None = None
 
 
 _COLUMNS = (Partner.id, Partner.name, Partner.is_customer, Partner.is_supplier, Partner.currency,
-            Partner.payment_terms_days, Partner.status, Partner.linked_company_id, Partner.connection_status)
+            Partner.payment_terms_days, Partner.status, Partner.linked_company_id, Partner.connection_status, Partner.contact_email)
 
 
 def _summary(row) -> PartnerSummary:
     return PartnerSummary(row.id, row.name, row.is_customer, row.is_supplier, row.currency, row.payment_terms_days,
-                          row.status == "active", row.linked_company_id, row.connection_status == "connected")
+                          row.status == "active", row.linked_company_id, row.connection_status == "connected",
+                          row.contact_email)
 
 
 def get_partner(connection: Connection, partner_id: uuid.UUID) -> PartnerSummary | None:

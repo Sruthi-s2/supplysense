@@ -226,8 +226,21 @@ export interface SalesOrder extends SalesOrderSummary {
   invoices: InvoiceSummary[];
 }
 
+export interface ReminderRef {
+  id: string;
+  stage: ReminderStage;
+  days_from_due: number;
+  amount_due: string;
+  delivery: "email" | "no_email" | "not_sent";
+  sent_to: string | null;
+  subject: string;
+  created_at: string;
+}
+
 export interface CustomerInvoice extends InvoiceSummary {
   sales_order_number: string;
+  connected: boolean;
+  reminders: ReminderRef[];
   notes: string | null;
   created_by: string;
   issued_by: string | null;
@@ -249,6 +262,41 @@ export interface SalesOrderInput {
 }
 
 export type SOAction = "accept" | "ship" | "cancel";
+
+// Collections -------------------------------------------------------------------
+
+export type ReminderStage = "before_due" | "due" | "overdue_7" | "overdue_14" | "overdue_30";
+export type AgingBucket = "not_due" | "days_1_7" | "days_8_14" | "days_15_30" | "days_over_30";
+
+export interface Receivable {
+  invoice_id: string;
+  number: string;
+  partner_id: string;
+  customer_name: string;
+  customer_reference: string | null;
+  connected: boolean;
+  currency: string;
+  invoice_date: string;
+  due_date: string;
+  total: string;
+  credit_amount: string;
+  paid_amount: string;
+  outstanding: string;
+  days_overdue: number;
+  bucket: AgingBucket;
+  last_reminder_stage: ReminderStage | null;
+  last_reminder_at: string | null;
+  next_stage: ReminderStage | null;
+  next_reminder_on: string | null;
+}
+
+export interface Receivables {
+  as_of: string;
+  total_outstanding: string;
+  overdue_outstanding: string;
+  buckets: Record<AgingBucket, string>;
+  invoices: Receivable[];
+}
 
 // Disputes ----------------------------------------------------------------------
 
@@ -435,6 +483,14 @@ export const api = {
     request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/${action}`),
   rejectSupplierInvoice: (alias: string, id: string, reason: string) =>
     request<SupplierInvoice>("POST", `${company(alias)}/supplier-invoices/${id}/reject`, { reason }),
+
+  receivables: (alias: string) => getJson<Receivables>(`${company(alias)}/collections`),
+  runReminders: (alias: string) =>
+    request<{ as_of: string; sent: (ReminderRef & { invoice_number: string; customer_name: string })[] }>(
+      "POST", `${company(alias)}/collections/reminders/run`),
+  recordPayment: (alias: string, invoiceId: string, amount: string) =>
+    request<{ invoice_id: string; status: "issued" | "paid" }>(
+      "POST", `${company(alias)}/collections/invoices/${invoiceId}/payments`, { amount }),
 
   disputes: (alias: string) => getJson<DisputeSummary[]>(`${company(alias)}/disputes`),
   dispute: (alias: string, id: string) => getJson<Dispute>(`${company(alias)}/disputes/${id}`),

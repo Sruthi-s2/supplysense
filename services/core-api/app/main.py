@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 
 from app.config import settings
+from app.modules.collections.api import router as collections_router
 from app.modules.companies.api import router as companies_router
 from app.modules.disputes.api import router as disputes_router
 from app.modules.partners.api import connections_router, router as partners_router
@@ -22,3 +23,4 @@ app.include_router(sales_orders_router)
 app.include_router(invoices_router)
 app.include_router(payables_router)
 app.include_router(disputes_router)
+app.include_router(collections_router)

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from fastapi import HTTPException, status
 from sqlalchemy import func
 
+from app.modules.collections.public import reminders_for_invoice
 from app.modules.disputes.public import latest_dispute_for_customer_invoice
 from app.modules.partners.public import get_partner
 from app.modules.payables.public import (
@@ -88,7 +89,9 @@ def get_invoice(company: CompanyContext, invoice_id: uuid.UUID) -> InvoiceOut:
              for line in repositories.get_invoice_lines(company.connection, invoice_id)]
     return InvoiceOut.model_validate({
         **invoice._mapping, "sales_order_number": order.number, "lines": lines,
+        "connected": order.source_purchase_order_id is not None,
         "dispute": latest_dispute_for_customer_invoice(company.connection, invoice_id),
+        "reminders": reminders_for_invoice(company.connection, invoice_id),
     })
 
 

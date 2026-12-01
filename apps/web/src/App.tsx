@@ -6,6 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { CompanyHome } from "@/components/CompanyHome";
 import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
+import { CollectionsPage } from "@/components/collections/CollectionsPage";
 import { DisputeDetail } from "@/components/disputes/DisputeDetail";
 import { DisputesPage } from "@/components/disputes/DisputesPage";
 import { PartnersPage } from "@/components/partners/PartnersPage";
@@ -73,6 +74,7 @@ export function App() {
         <Route path="c/:alias/matching" element={<SupplierInvoicesPage mode="matching" />} />
         <Route path="c/:alias/disputes" element={<DisputesPage />} />
         <Route path="c/:alias/disputes/:id" element={<DisputeDetail />} />
+        <Route path="c/:alias/collections" element={<CollectionsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
