@@ -99,6 +99,9 @@ services:
       # Payment reminders are emailed to Mailpit, which catches them: read them at http://localhost:8025
       CORE_API_SMTP_HOST: mailpit
       CORE_API_SMTP_PORT: "1025"
+      # Late-payment risk on Collections comes from the internal ML service (optional: off if it is down).
+      CORE_API_ML_SERVICE_URL: http://ml-service:8000
+      CORE_API_ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN}
     ports:
       - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
     healthcheck:
@@ -109,6 +112,22 @@ services:
     depends_on:
       core-api-migrate:
         condition: service_completed_successfully
+
+  ml-service:
+    # Internal ML service: serves the models trained in ml/notebooks (ADR 0004). No published port: only the core API
+    # reaches it, inside the Docker network, with a shared token.
+    build: ../../services/ml-service
+    image: supplysense/ml-service:local
+    environment:
+      ML_SERVICE_MODELS_DIR: /models
+      ML_SERVICE_INTERNAL_TOKEN: ${ML_SERVICE_TOKEN}
+    volumes:
+      - ../../ml/models:/models:ro   # written by the notebook on your machine; read-only here
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   gateway:
     # The web app's single front door: login, session cookie, forwarding to the core API (ADR 0001)

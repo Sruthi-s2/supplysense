@@ -133,3 +133,38 @@ def test_connected_customers_pay_through_supplysense_and_roles_are_checked(clien
     assert [(r["stage"], r["delivery"]) for r in view["sent"]] == [("overdue_30", "no_email")]
     set_tenant_context(connection, company_id=setup["corner"])
     assert connection.execute(text("SELECT count(*) FROM collections.reminders")).scalar_one() == 0  # Ember's only
+
+
+def test_late_risk_comes_from_the_ml_service_and_is_optional(client, setup, blue_door, monkeypatch):
+    from app.shared import ml_client
+
+    dana = as_person(setup, "dana", "ember")
+    invoice = issued_invoice(client, setup, blue_door)
+    asked = {}
+
+    def fake_predict(company_id, invoices, predict_for):
+        asked.update(company_id=company_id, invoices=invoices, predict_for=predict_for)
+        return {"model": {"trained_at": "2026-12-01T00:00:00+00:00", "trained_on": 140, "metrics": {"roc_auc": 0.89}},
+                "predictions": {invoice["id"]: {"probability": 0.81, "reason": "Usually pays 12 days after the due date"}}}
+
+    monkeypatch.setattr(ml_client, "predict_payment_delay", fake_predict)
+    view = ok(client.get(collections(setup), headers=dana))
+    [row] = view["invoices"]
+    assert (row["late_risk"], row["late_risk_reason"]) == (0.81, "Usually pays 12 days after the due date")
+    assert view["risk_model"]["metrics"]["roc_auc"] == 0.89
+    assert asked["company_id"] == str(setup["ember"]) and asked["predict_for"] == [invoice["id"]]
+    assert [i["id"] for i in asked["invoices"]] == [invoice["id"]]  # Ember's own invoices only
+
+    monkeypatch.setattr(ml_client, "predict_payment_delay", lambda *args: None)  # service off
+    [row] = ok(client.get(collections(setup), headers=dana))["invoices"]
+    assert row["late_risk"] is None
+
+
+def test_the_ml_client_gives_up_quietly(monkeypatch):
+    from app.config import settings
+    from app.shared import ml_client
+
+    monkeypatch.setattr(settings, "ml_service_url", "http://127.0.0.1:9")  # nothing listens there
+    assert ml_client.predict_payment_delay("c", [], ["x"]) is None
+    monkeypatch.setattr(settings, "ml_service_url", "")
+    assert ml_client.predict_payment_delay("c", [], ["x"]) is None

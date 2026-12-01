@@ -314,6 +314,8 @@ export interface Receivable {
   last_reminder_at: string | null;
   next_stage: ReminderStage | null;
   next_reminder_on: string | null;
+  late_risk: number | null;        // chance of being paid more than 7 days late (ML service); advisory
+  late_risk_reason: string | null;
 }
 
 export interface Receivables {
@@ -322,6 +324,7 @@ export interface Receivables {
   overdue_outstanding: string;
   buckets: Record<AgingBucket, string>;
   invoices: Receivable[];
+  risk_model: { trained_at: string; trained_on: number; metrics: Record<string, number> } | null;
 }
 
 // Disputes ----------------------------------------------------------------------

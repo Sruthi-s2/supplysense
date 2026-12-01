@@ -161,6 +161,11 @@ docker compose run --rm core-api python -m app.jobs.send_reminders
 lines may refer to a product (`product_id`); a connected PO line reaches the supplier's product with the same SKU.
 Recording a delivery adds stock, shipping an order takes it away (it may go below zero: back-ordered).
 
+**Late-payment risk** (Collections): the core API sends the company's own invoice history to the internal ML service
+(`services/ml-service`, settings `CORE_API_ML_SERVICE_URL` / `CORE_API_ML_SERVICE_TOKEN`) and shows each open invoice's
+chance of being paid late with a reason. Advisory only; if the service is off or has no model for the company, nothing
+is shown (`app/shared/ml_client.py`, 3-second timeout). Models are trained in `ml/notebooks`.
+
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.
 

@@ -21,8 +21,9 @@ from fastapi import HTTPException, status
 from app.modules.collections import repositories
 from app.modules.collections.schemas import ReceivableOut, ReceivablesOut, ReminderOut, RunResultOut
 from app.modules.partners.public import get_partner
-from app.modules.sales.public import OpenInvoice, PaymentRefused, open_invoices, record_customer_payment
+from app.modules.sales.public import OpenInvoice, PaymentRefused, invoice_history, open_invoices, record_customer_payment
 from app.shared.auth import CompanyContext
+from app.shared import ml_client
 from app.shared.email import send_email
 from app.shared.tenancy import current_context
 
@@ -75,8 +76,23 @@ def receivables(company: CompanyContext, as_of: date | None) -> ReceivablesOut:
             next_stage=next_stage, next_reminder_on=next_on,
         ))
     total = sum((item.outstanding for item in items), Decimal(0))
+    risk = _late_risk(company, items)
     return ReceivablesOut(as_of=as_of, total_outstanding=total, overdue_outstanding=total - buckets["not_due"],
-                          buckets=buckets, invoices=items)
+                          buckets=buckets, invoices=items, risk_model=risk)
+
+
+def _late_risk(company: CompanyContext, items: list[ReceivableOut]):
+    """Ask the ML service how likely each open invoice is to be paid late, from this company's own history only.
+    Advisory: shown to people, never used to act automatically. Nothing is shown if the service is unavailable."""
+    answer = ml_client.predict_payment_delay(str(company.company_id), invoice_history(company.connection),
+                                             [str(item.invoice_id) for item in items])
+    if not answer or not answer.get("model"):
+        return None
+    for item in items:
+        prediction = answer["predictions"].get(str(item.invoice_id))
+        if prediction:
+            item.late_risk, item.late_risk_reason = prediction["probability"], prediction["reason"]
+    return answer["model"]
 
 
 # Sending reminders ---------------------------------------------------------

@@ -48,6 +48,14 @@ class ReceivableOut(BaseModel):
     last_reminder_at: datetime | None
     next_stage: StageName | None
     next_reminder_on: date | None
+    late_risk: float | None = None         # chance of being paid more than 7 days late (ML service); advisory
+    late_risk_reason: str | None = None
+
+
+class RiskModelOut(BaseModel):
+    trained_at: str
+    trained_on: int
+    metrics: dict
 
 
 class ReceivablesOut(BaseModel):
@@ -56,6 +64,7 @@ class ReceivablesOut(BaseModel):
     overdue_outstanding: Decimal
     buckets: dict[BucketName, Decimal]
     invoices: list[ReceivableOut]
+    risk_model: RiskModelOut | None = None  # None: no model for this company, or the ML service is off
 
 
 class RunResultOut(BaseModel):

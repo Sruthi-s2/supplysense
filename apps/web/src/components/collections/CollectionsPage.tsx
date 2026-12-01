@@ -1,11 +1,12 @@
 import { BellRing, HandCoins, Link2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
 import { ApiError, api, type Receivables } from "@/api";
 import { AR_ROLES, BUCKETS, STAGES } from "@/components/collections/format";
 import { formatDate, formatMoney } from "@/components/purchasing/format";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,6 +20,11 @@ export function CollectionsPage() {
   const company = useCompany(alias);
   const [data, setData] = useState<Receivables | null>(null);
   const [running, setRunning] = useState(false);
+  const [riskFirst, setRiskFirst] = useState(false);
+  const rows = useMemo(() => {
+    const invoices = [...(data?.invoices ?? [])];
+    return riskFirst ? invoices.sort((a, b) => (b.late_risk ?? -1) - (a.late_risk ?? -1)) : invoices;
+  }, [data, riskFirst]);
 
   const load = useCallback(() => {
     api.receivables(alias).then(setData).catch((failure) => {
@@ -106,6 +112,19 @@ export function CollectionsPage() {
             </CardContent>
           </Card>
 
+          {data.risk_model && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+              <p>
+                <span className="font-medium text-foreground">Late risk</span> is predicted from {company.company.name}'s own customers'
+                payment history (model trained {formatDate(data.risk_model.trained_at)} on {data.risk_model.trained_on} invoices). It is
+                a guide for who to chase first; nothing happens automatically.
+              </p>
+              <Button variant="outline" size="sm" onClick={() => setRiskFirst((value) => !value)}>
+                {riskFirst ? "Sort by due date" : "Highest risk first"}
+              </Button>
+            </div>
+          )}
+
           <Card className="py-0">
             {data.invoices.length === 0 ? (
               <div className="flex flex-col items-center gap-2 py-14 text-center text-muted-foreground">
@@ -123,11 +142,12 @@ export function CollectionsPage() {
                     <TableHead>Late</TableHead>
                     <TableHead>Last reminder</TableHead>
                     <TableHead>Next reminder</TableHead>
+                    {data.risk_model && <TableHead>Late risk</TableHead>}
                     <TableHead className="pr-4 text-right">Outstanding</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.invoices.map((row) => {
+                  {rows.map((row) => {
                     const open = () => navigate(`/c/${alias}/customer-invoices/${row.invoice_id}`);
                     return (
                       <TableRow key={row.invoice_id} className="cursor-pointer" onClick={open}>
@@ -151,6 +171,7 @@ export function CollectionsPage() {
                         <TableCell className="text-muted-foreground">
                           {row.next_stage ? `${STAGES[row.next_stage]} · ${formatDate(row.next_reminder_on)}` : "—"}
                         </TableCell>
+                        {data.risk_model && <TableCell><RiskBadge risk={row.late_risk} reason={row.late_risk_reason} /></TableCell>}
                         <TableCell className="pr-4 text-right tabular-nums">{formatMoney(row.outstanding, row.currency)}</TableCell>
                       </TableRow>
                     );
@@ -161,6 +182,20 @@ export function CollectionsPage() {
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+// Advisory label for the ML prediction; the reason is shown under it so nobody has to trust a bare number.
+function RiskBadge({ risk, reason }: { risk: number | null; reason: string | null }) {
+  if (risk === null) return <span className="text-muted-foreground">—</span>;
+  const [label, className] = risk >= 0.6 ? ["High", "border-red-600/30 bg-red-500/10 text-red-700 dark:text-red-400"]
+    : risk >= 0.3 ? ["Medium", "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400"]
+    : ["Low", "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"];
+  return (
+    <div className="space-y-0.5">
+      <Badge variant="outline" className={className}>{label} · {Math.round(risk * 100)}%</Badge>
+      {reason && <p className="max-w-56 text-xs whitespace-normal text-muted-foreground">{reason}</p>}
     </div>
   );
 }

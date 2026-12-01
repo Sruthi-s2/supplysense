@@ -203,6 +203,8 @@ mlruns/
 mlartifacts/
 models/*.pkl
 models/*.joblib
+# Trained models are rebuilt by the notebooks (ml/notebooks); they may contain company data
+ml/models/
 
 # Node / frontend
 node_modules/

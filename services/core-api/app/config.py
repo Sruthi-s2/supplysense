@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     smtp_port: int = 1025
     mail_from: str = "billing@supplysense.local"
 
+    # The internal ML service (payment-delay risk on Collections). Empty URL = no predictions are shown.
+    ml_service_url: str = ""
+    ml_service_token: str = ""
+
     @property
     def allowed_client_ids(self) -> frozenset[str]:
         return frozenset(client.strip() for client in self.allowed_clients.split(",") if client.strip())

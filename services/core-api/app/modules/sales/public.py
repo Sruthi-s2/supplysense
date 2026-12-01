@@ -141,6 +141,18 @@ class OpenInvoice:
         return self.total - self.credit_amount - self.paid_amount
 
 
+def invoice_history(connection: Connection) -> list[dict]:
+    """The current company's issued and paid invoices, as the payment-delay model needs them (own data only)."""
+    rows = connection.execute(
+        select(CustomerInvoice.id, CustomerInvoice.partner_id, CustomerInvoice.invoice_date, CustomerInvoice.due_date,
+               (CustomerInvoice.total - CustomerInvoice.credit_amount).label("amount"),
+               func.date(CustomerInvoice.paid_at).label("paid_on"))
+        .where(CustomerInvoice.status.in_(("issued", "paid")))
+    ).all()
+    return [{"id": str(row.id), "customer_id": str(row.partner_id), "invoice_date": row.invoice_date,
+             "due_date": row.due_date, "amount": float(row.amount), "paid_on": row.paid_on} for row in rows]
+
+
 def open_invoices(connection: Connection) -> list[OpenInvoice]:
     """The current company's issued invoices with something still to pay, oldest due date first."""
     rows = connection.execute(

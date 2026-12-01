@@ -11,11 +11,13 @@ const LATE = {
   connected: false, currency: "USD", invoice_date: "2026-10-01", due_date: "2026-10-31", total: "228.00", credit_amount: "0.00",
   paid_amount: "0.00", outstanding: "228.00", days_overdue: 20, bucket: "days_15_30", last_reminder_stage: "overdue_14",
   last_reminder_at: "2026-11-20T09:00:00Z", next_stage: "overdue_30", next_reminder_on: "2026-11-30",
+  late_risk: 0.82, late_risk_reason: "Usually pays 12 days after the due date",
 };
 const RECEIVABLES = {
   as_of: "2026-11-20", total_outstanding: "338.00", overdue_outstanding: "228.00",
   buckets: { not_due: "110.00", days_1_7: "0.00", days_8_14: "0.00", days_15_30: "228.00", days_over_30: "0.00" },
   invoices: [LATE],
+  risk_model: { trained_at: "2026-12-01T00:00:00+00:00", trained_on: 141, metrics: { roc_auc: 0.89 } },
 };
 const INVOICE = {
   id: "i1", number: "INV-2026-0004", sales_order_id: "so1", sales_order_number: "SO-2026-0004", partner_id: "p1",
@@ -69,6 +71,15 @@ describe("Collections", () => {
     expect(within(row).getByText(/14 days overdue/)).toBeInTheDocument();
     expect(within(row).getByText(/30 days overdue/)).toBeInTheDocument();
     expect(screen.getByText("$338.00")).toBeInTheDocument();
+  });
+
+  it("shows the predicted late risk with its reason", async () => {
+    mockServer(["ar"]);
+    renderAt("/c/ember/collections");
+    const row = (await screen.findByText("INV-2026-0004")).closest("tr")!;
+    expect(within(row).getByText("High · 82%")).toBeInTheDocument();
+    expect(within(row).getByText("Usually pays 12 days after the due date")).toBeInTheDocument();
+    expect(screen.getByText(/own customers' payment history/)).toBeInTheDocument();
   });
 
   it("lets AR send the due reminders", async () => {
