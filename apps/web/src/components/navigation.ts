@@ -53,7 +53,7 @@ export const NAVIGATION: NavGroup[] = [
     label: "Setup",
     items: [
       { title: "Partners", icon: Users, path: "partners" },
-      { title: "Catalogue & stock", icon: Boxes },
+      { title: "Catalogue & stock", icon: Boxes, path: "catalogue" },
     ],
   },
 ];

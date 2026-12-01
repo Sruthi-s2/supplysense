@@ -2,3 +2,5 @@
 requests==2.32.5
 psycopg[binary]==3.3.9
 sqlalchemy==2.1.9   # the demo invoices are matched with the core API's own matching code
+pandas==3.1.2       # generate_demo_companies.py reads the Online Retail II dataset
+openpyxl==3.1.5     # ... from its Excel file

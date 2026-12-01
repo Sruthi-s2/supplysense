@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from fastapi import HTTPException, status
 from sqlalchemy import func
 
+from app.modules.catalogue.public import change_stock, check_products
 from app.modules.collections.public import reminders_for_invoice
 from app.modules.disputes.public import latest_dispute_for_customer_invoice
 from app.modules.partners.public import get_partner
@@ -108,6 +109,10 @@ def create_order(company: CompanyContext, data: SalesOrderIn) -> SalesOrderOut:
     if customer.connected:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT,
                             f"{customer.name} is connected: their purchase orders arrive here by themselves")
+    try:
+        check_products(company.connection, {line.product_id for line in data.lines if line.product_id})
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
     order = repositories.create_order(company.connection, {
         "company_id": company.company_id,
         "number": repositories.next_number(company.connection, "SO"),
@@ -151,6 +156,11 @@ def ship_order(company: CompanyContext, order_id: uuid.UUID) -> SalesOrderOut:
     company.require_role(*ORDER_ROLES)
     order = _locked_order(company, order_id, allowed=("accepted",), action="shipped")
     repositories.update_order(company.connection, order_id, {"status": "shipped", "shipped_at": func.now()})
+    stock = {}
+    for line in repositories.get_order_lines(company.connection, order_id):  # it leaves the shelf
+        if line.product_id:
+            stock[line.product_id] = stock.get(line.product_id, 0) - line.quantity
+    change_stock(company.connection, stock)
     _tell_customer(company, order, "shipped")
     return get_order(company, order_id)
 

@@ -12,6 +12,7 @@ from decimal import Decimal
 
 from sqlalchemy import Connection, func, insert, select, text, update
 
+from app.modules.catalogue.public import find_by_sku
 from app.modules.partners.public import find_connected_partner
 from app.modules.sales.models import CustomerInvoice, SalesOrder, SalesOrderLine
 from app.shared.tenancy import on_behalf_of
@@ -28,6 +29,7 @@ class IncomingLine:
     quantity: Decimal
     unit: str
     unit_price: Decimal
+    sku: str | None = None  # the buyer's code for a catalogue product: matched to the supplier's own product
 
 
 @dataclass(frozen=True)
@@ -62,10 +64,12 @@ def receive_purchase_order(connection: Connection, supplier_company_id: uuid.UUI
                 source_company_id=order.buyer_company_id, source_purchase_order_id=order.purchase_order_id,
             ).returning(SalesOrder.id)
         ).scalar_one()
+        products = {line.sku: find_by_sku(connection, line.sku) for line in order.lines if line.sku}
         connection.execute(insert(SalesOrderLine), [
             {"company_id": supplier_company_id, "sales_order_id": sales_order_id, "line_no": number_on_order,
              "description": line.description, "quantity": line.quantity, "unit": line.unit,
-             "unit_price": line.unit_price, "source_line_id": line.purchase_order_line_id}
+             "unit_price": line.unit_price, "source_line_id": line.purchase_order_line_id,
+             "product_id": products[line.sku].id if line.sku and products.get(line.sku) else None}
             for number_on_order, line in enumerate(order.lines, start=1)
         ])
     return number

@@ -18,6 +18,7 @@ from decimal import Decimal
 from fastapi import HTTPException, status
 from sqlalchemy import func
 
+from app.modules.catalogue.public import change_stock, check_products, get_product as get_catalogue_product
 from app.modules.companies.public import role_setting
 from app.modules.partners.public import get_partner
 from app.modules.payables.public import rematch_purchase_order
@@ -80,9 +81,17 @@ def _supplier(company: CompanyContext, partner_id: uuid.UUID):
     return partner
 
 
+def _check_lines(company: CompanyContext, data: PurchaseOrderIn) -> None:
+    try:
+        check_products(company.connection, {line.product_id for line in data.lines if line.product_id})
+    except ValueError as error:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from None
+
+
 def create_order(company: CompanyContext, data: PurchaseOrderIn) -> PurchaseOrderOut:
     company.require_role(*CREATE_ROLES)
     supplier = _supplier(company, data.partner_id)
+    _check_lines(company, data)
     order = repositories.create_order(company.connection, {
         "company_id": company.company_id,
         "number": repositories.next_number(company.connection, "PO"),
@@ -102,6 +111,7 @@ def update_order(company: CompanyContext, po_id: uuid.UUID, data: PurchaseOrderI
     company.require_role(*CREATE_ROLES)
     order = _locked(company, po_id, allowed=("draft",), action="edited")
     supplier = _supplier(company, data.partner_id)
+    _check_lines(company, data)
     repositories.update_order(company.connection, order.id, {
         "partner_id": supplier.id, "supplier_name": supplier.name, "currency": supplier.currency,
         "expected_date": data.expected_date, "notes": data.notes,
@@ -157,8 +167,8 @@ def send_order(company: CompanyContext, po_id: uuid.UUID) -> PurchaseOrderOut:
         incoming = IncomingOrder(
             purchase_order_id=order.id, number=order.number, buyer_company_id=company.company_id,
             currency=order.currency, expected_date=order.expected_date, notes=order.notes,
-            lines=tuple(IncomingLine(line.id, line.description, line.quantity, line.unit, line.unit_price)
-                        for line in lines),
+            lines=tuple(IncomingLine(line.id, line.description, line.quantity, line.unit, line.unit_price,
+                                     _sku(company, line.product_id)) for line in lines),
         )
         try:
             receive_purchase_order(company.connection, supplier.linked_company_id, incoming)
@@ -218,11 +228,25 @@ def receive_goods(company: CompanyContext, po_id: uuid.UUID, data: GoodsReceiptI
         {"purchase_order_line_id": line_id, "quantity": quantity} for line_id, quantity in arriving.items()
     ])
 
+    # Stock: what arrived is now on the shelf (products from the catalogue only).
+    stock = {}
+    for line_id, quantity in arriving.items():
+        product_id = po_lines[line_id].product_id
+        if product_id:
+            stock[product_id] = stock.get(product_id, Decimal(0)) + quantity
+    change_stock(company.connection, stock)
+
     lines = repositories.get_lines(company.connection, po_id)  # received_quantity is now updated by the trigger
     complete = all(line.received_quantity >= line.quantity for line in lines)
     repositories.update_order(company.connection, po_id, {"status": "received" if complete else "partially_received"})
     rematch_purchase_order(company.connection, po_id)  # an invoice waiting for these goods may now match
     return get_order(company, po_id)
+
+
+def _sku(company: CompanyContext, product_id: uuid.UUID | None) -> str | None:
+    """The buyer's SKU for a catalogue product: the supplier finds its own product by the same code."""
+    product = get_catalogue_product(company.connection, product_id) if product_id else None
+    return product.sku if product else None
 
 
 def _locked(company: CompanyContext, po_id: uuid.UUID, *, allowed: tuple[str, ...], action: str):

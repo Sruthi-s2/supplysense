@@ -68,6 +68,9 @@ Interactive API docs: http://localhost:8001/docs
 | `GET /companies/{company_alias}/collections` | Unpaid customer invoices: outstanding amount, days overdue, aging buckets, last and next reminder (`?as_of=` to pretend another day) |
 | `POST /companies/{company_alias}/collections/reminders/run` | Send the reminders that are due (AR, owner or admin); safe to repeat |
 | `POST /companies/{company_alias}/collections/invoices/{id}/payments` | Record a payment from an offline customer (partial or full) |
+| `GET /companies/{company_alias}/products` | The catalogue (`?q=` search, `?include_inactive=true`) |
+| `POST /companies/{company_alias}/products` · `PATCH .../products/{id}` | Add or change a product (buyer, sales, owner or admin) |
+| `POST /companies/{company_alias}/products/{id}/stock-count` | Record a stocktake (set stock on hand) |
 
 ## Database migrations
 
@@ -101,6 +104,7 @@ docker compose run --rm core-api-migrate alembic check
 | payables | `payables` | `supplier_invoices`, `supplier_invoice_lines`, `document_numbers` |
 | disputes | `disputes` | `disputes`, `dispute_events`, `document_numbers` |
 | collections | `collections` | `reminders` |
+| catalogue | `catalogue` | `products` |
 
 `companies.directory` is each company's public business card (SupplySense ID and name only). It is not
 filtered by row-level security so companies can find each other to connect, the app account can only read it,
@@ -152,6 +156,10 @@ and a stage is never sent twice (unique invoice + stage). Reminders are emailed 
 ```bash
 docker compose run --rm core-api python -m app.jobs.send_reminders
 ```
+
+**Catalogue**: each company's products (its own SKU, name, unit, list price, stock on hand, reorder level). Order
+lines may refer to a product (`product_id`); a connected PO line reaches the supplier's product with the same SKU.
+Recording a delivery adds stock, shipping an order takes it away (it may go below zero: back-ordered).
 
 Each module has the same layers: `api.py` (endpoints) → `services.py` (business rules) →
 `repositories.py` (database access) → `models.py` (tables), with `schemas.py` for request and response shapes.

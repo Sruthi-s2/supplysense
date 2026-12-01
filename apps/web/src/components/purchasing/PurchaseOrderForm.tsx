@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { CATALOGUE_LIST_ID, CatalogueOptions, useCatalogue } from "@/components/catalogue/useCatalogue";
 import { useCompany } from "@/hooks/use-company";
 
 const NEW_LINE: POLineInput = { description: "", quantity: "1", unit: "each", unit_price: "" };
@@ -35,6 +36,7 @@ export function PurchaseOrderForm() {
   const [number, setNumber] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const catalogue = useCatalogue(alias, company.kind === "ready");
 
   useEffect(() => {
     if (company.kind !== "ready") return;
@@ -49,8 +51,8 @@ export function PurchaseOrderForm() {
           setPartnerId(order.partner_id);
           setExpected(order.expected_date ?? "");
           setNotes(order.notes ?? "");
-          setLines(order.lines.length ? order.lines.map(({ description, quantity, unit, unit_price }) =>
-            ({ description, quantity: String(Number(quantity)), unit, unit_price: String(Number(unit_price)) })) : [{ ...NEW_LINE }]);
+          setLines(order.lines.length ? order.lines.map(({ product_id, description, quantity, unit, unit_price }) =>
+            ({ product_id, description, quantity: String(Number(quantity)), unit, unit_price: String(Number(unit_price)) })) : [{ ...NEW_LINE }]);
         }
       } catch (failure) {
         toast.error(failure instanceof ApiError ? failure.message : "Could not load the form.");
@@ -100,6 +102,7 @@ export function PurchaseOrderForm() {
 
   return (
     <form onSubmit={save} className="mx-auto max-w-5xl space-y-6">
+      <CatalogueOptions products={catalogue.products} />
       <div className="space-y-1">
         <Button type="button" variant="link" className="h-auto px-0 text-muted-foreground" onClick={() => navigate(back)}>
           <ArrowLeft aria-hidden="true" /> Back
@@ -145,7 +148,8 @@ export function PurchaseOrderForm() {
           {lines.map((line, index) => (
             <div key={index} className="grid grid-cols-2 gap-2 md:grid-cols-[1fr_7rem_6rem_8rem_7rem_2.25rem] md:items-center">
               <Input className="col-span-2 md:col-span-1" value={line.description} placeholder="Colombia Huila green beans"
-                     aria-label={`Line ${index + 1} description`} onChange={(e) => setLine(index, { description: e.target.value })} />
+                     list={CATALOGUE_LIST_ID} aria-label={`Line ${index + 1} description`}
+                     onChange={(e) => { setError(null); setLines((current) => current.map((l, i) => (i === index ? catalogue.describe(l, e.target.value) : l))); }} />
               <Input type="number" min="0" step="any" inputMode="decimal" value={line.quantity} className="text-right"
                      aria-label={`Line ${index + 1} quantity`} onChange={(e) => setLine(index, { quantity: e.target.value })} />
               <Input value={line.unit} aria-label={`Line ${index + 1} unit`} maxLength={20}

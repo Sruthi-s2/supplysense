@@ -7,6 +7,7 @@ import app.modules.sales.models  # noqa: F401
 import app.modules.payables.models  # noqa: F401
 import app.modules.disputes.models  # noqa: F401
 import app.modules.collections.models  # noqa: F401
+import app.modules.catalogue.models  # noqa: F401
 from app.shared.models import Base
 
 

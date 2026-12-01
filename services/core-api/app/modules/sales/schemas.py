@@ -34,6 +34,7 @@ class OrderLineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
+    product_id: uuid.UUID | None
     line_no: int
     description: str
     quantity: Decimal

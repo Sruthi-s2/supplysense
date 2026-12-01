@@ -12,6 +12,7 @@ SupplierStatusName = Literal["new", "accepted", "rejected", "shipped", "invoiced
 
 
 class LineIn(BaseModel):
+    product_id: uuid.UUID | None = None  # from the company's catalogue; description, unit and price stay editable
     description: str = Field(min_length=1, max_length=500)
     quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
     unit: str = Field(default="each", min_length=1, max_length=20)
@@ -46,6 +47,7 @@ class LineOut(BaseModel):
     unit_price: Decimal
     amount: Decimal
     received_quantity: Decimal
+    product_id: uuid.UUID | None
 
 
 class ReceiptLineIn(BaseModel):

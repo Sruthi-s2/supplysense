@@ -96,6 +96,31 @@ export interface ConnectionRequest {
   created_at: string;
 }
 
+// Catalogue ---------------------------------------------------------------------
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  unit: string;
+  unit_price: string;
+  currency: string;
+  active: boolean;
+  stock_on_hand: string;
+  reorder_level: string | null;
+  low_stock: boolean;
+  updated_at: string;
+}
+
+export interface ProductInput {
+  sku: string;
+  name: string;
+  unit: string;
+  unit_price: string;
+  reorder_level: string | null;
+  currency: string;
+}
+
 // Purchasing --------------------------------------------------------------------
 
 export type POStatus = "draft" | "pending_approval" | "approved" | "sent" | "partially_received" | "received" | "cancelled";
@@ -104,6 +129,7 @@ export type POStatus = "draft" | "pending_approval" | "approved" | "sent" | "par
 export type SupplierStatus = "new" | "accepted" | "rejected" | "shipped" | "invoiced" | "cancelled";
 
 export interface POLineInput {
+  product_id?: string | null; // from the catalogue; description, unit and price stay editable
   description: string;
   quantity: string; // decimals travel as strings so no cents are lost
   unit: string;
@@ -447,6 +473,14 @@ export const api = {
     request<ConnectionRequest>("POST", `${company(alias)}/connections`, data),
   answer: (alias: string, id: string, action: "accept" | "decline" | "cancel") =>
     request<ConnectionRequest>("POST", `${company(alias)}/connections/${id}/${action}`),
+
+  products: (alias: string, includeInactive = false) =>
+    getJson<Product[]>(`${company(alias)}/products${includeInactive ? "?include_inactive=true" : ""}`),
+  createProduct: (alias: string, data: ProductInput) => request<Product>("POST", `${company(alias)}/products`, data),
+  updateProduct: (alias: string, id: string, data: Partial<Omit<ProductInput, "sku" | "currency">> & { active?: boolean }) =>
+    request<Product>("PATCH", `${company(alias)}/products/${id}`, data),
+  countStock: (alias: string, id: string, onHand: string) =>
+    request<Product>("POST", `${company(alias)}/products/${id}/stock-count`, { on_hand: onHand }),
 
   purchaseOrders: (alias: string) => getJson<PurchaseOrderSummary[]>(`${company(alias)}/purchase-orders`),
   purchaseOrder: (alias: string, id: string) => getJson<PurchaseOrder>(`${company(alias)}/purchase-orders/${id}`),
