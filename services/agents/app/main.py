@@ -1,23 +1,33 @@
 """SupplySense agents service: a LangGraph supervisor with specialist agents (ADR 0004, ADR 0005).
 
-    POST /runs                 {"company", "message", "thread_id"?}  ask (a new conversation, or continue one)
-    POST /runs/{id}/resume     {"company", "approved": true|false}   decide on the action the agents are waiting on
-    GET  /health
+Conversations (the "Ask SupplySense" panel):
+    POST /runs                      {"company", "message", "thread_id"?}  ask (new conversation, or continue one)
+    POST /runs/{id}/resume          {"company", "approved"}               decide on the action a run waits for
 
-Both return {"thread_id", "status": "done"|"waiting", "answer", "approval", "steps", "sources", "model"}.
+Agent Studio (web page):
+    GET  /studio/runs?company=&status=      run history (your conversations and all workflow runs); waiting = inbox
+    GET  /studio/runs/{id}?company=         one run: conversation, steps (trace), the approval it waits for
+    GET  /studio/workflows?company=         the built-in workflows with this company's settings and last run
+    PUT  /studio/workflows/{key}?company=   {"enabled", "run_at"}  (owner or admin)
+    POST /studio/workflows/{key}/run?company=   run it now (owner or admin)
 
-Reached only through the gateway (/agents/...), which adds the person's access token. Company data is only ever
-read and changed through the core API with that token, so every role and limit applies as if the person clicked.
+People reach it through the gateway (/agents/...), which adds their access token; company data is only read and
+changed through the core API with that token. Scheduled workflows run with nobody signed in: the core API gives
+them a read-only identity, so any change they propose waits in the inbox for a person to approve and make it.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
+from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Callable
+from zoneinfo import ZoneInfo
 
 import httpx2
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
@@ -28,8 +38,9 @@ from app.config import Settings, settings as default_settings
 from app.core_api import CoreApi, CoreApiError
 from app.models import CLOUD_NAMES, LOCAL_NAME, Backend, ModelUnavailable, Models, cloud_model, local_model, text_of
 from app.rag import HelpIndex
-from app.store import Store
+from app.store import AGENT_USER, Store
 from app.tools import Toolbox
+from app.workflows import WORKFLOWS, is_due, message_for, valid_time
 
 log = logging.getLogger("agents")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -45,6 +56,8 @@ logging.getLogger("uvicorn.access").addFilter(_SkipHealthChecks())
 logging.getLogger("httpx2").setLevel(logging.WARNING)  # one line per core API call is too much
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
+MANAGE_ROLES = {"owner", "admin"}
+
 
 class RunIn(BaseModel):
     company: str = Field(min_length=1, max_length=100)
@@ -55,6 +68,11 @@ class RunIn(BaseModel):
 class ResumeIn(BaseModel):
     company: str = Field(min_length=1, max_length=100)
     approved: bool
+
+
+class WorkflowIn(BaseModel):
+    enabled: bool
+    run_at: str = Field(min_length=5, max_length=5, description="HH:MM")
 
 
 def postgres_checkpointer(url: str):
@@ -71,15 +89,17 @@ def postgres_checkpointer(url: str):
 
 def create_app(settings: Settings, http: httpx2.Client, store: Store | None = None, checkpointer=None,
                local: Callable | None = None, cloud: Callable | None = None) -> FastAPI:
-    app = FastAPI(title="SupplySense agents", docs_url=None, redoc_url=None)
     help_index = HelpIndex()
     if checkpointer is None:
         checkpointer = postgres_checkpointer(settings.database_url) if settings.database_url else InMemorySaver()
     store = store or Store(settings.database_url or "sqlite://")
     make_local = local or (lambda: local_model(settings))
     make_cloud = cloud or (lambda: cloud_model(settings))
+    zone = ZoneInfo(settings.timezone)
 
-    def session(company: str, authorization: str | None):
+    # Building blocks --------------------------------------------------------
+    def person(company: str, authorization: str | None):
+        """The signed-in person: their core API access, who they are, and the company's AI settings."""
         if not authorization or not authorization.startswith("Bearer "):
             raise HTTPException(401, "Not signed in")
         api = CoreApi(http, settings.core_api_url, authorization.removeprefix("Bearer "), company)
@@ -88,20 +108,27 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
             me, ai = api.get("/me"), api.get("/ai-settings")
         except CoreApiError as error:
             raise HTTPException(error.status, error.detail)
+        return api, me, ai
+
+    def models_for(ai: dict) -> Models:
         local_backend = Backend(LOCAL_NAME, make_local())
-        models = Models(local_backend)
         if ai["use_cloud"]:
             try:
-                models = Models(Backend(CLOUD_NAMES[settings.cloud_provider], make_cloud()), fallback=local_backend)
+                return Models(Backend(CLOUD_NAMES[settings.cloud_provider], make_cloud()), fallback=local_backend)
             except ModelUnavailable as error:  # e.g. no key: say so in the log and work locally
                 log.warning("cloud model not set up, using the local model: %s", error)
-        toolbox = Toolbox(api, help_index)
-        graph = orchestration.build(models, toolbox, me["company"]["name"], me["company"]["roles"], checkpointer,
-                                    settings.max_agent_steps, settings.max_delegations)
-        return me, models, toolbox, graph
+        return Models(local_backend)
 
-    def run(graph, models: Models, toolbox: Toolbox, thread_id: str, payload, me: dict, company: str) -> dict:
-        config = {"configurable": {"thread_id": thread_id}, "recursion_limit": 60}
+    def graph_for(api: CoreApi, ai: dict, company_name: str, roles: list[str]):
+        models, toolbox = models_for(ai), Toolbox(api, help_index)
+        graph = orchestration.build(models, toolbox, company_name, roles, checkpointer,
+                                    settings.max_agent_steps, settings.max_delegations)
+        return graph, models, toolbox
+
+    reader = orchestration.build(None, None, "", [], checkpointer)  # only for reading saved runs
+
+    def execute(graph, models: Models, toolbox: Toolbox, run_id: str, payload, company: str, who: str) -> dict:
+        config = {"configurable": {"thread_id": run_id}, "recursion_limit": 60}
         before = len(graph.get_state(config).values.get("steps", []))
         started = time.monotonic()
         try:
@@ -114,51 +141,171 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
         pending = result.get("__interrupt__") or []
         steps = result.get("steps", [])[before:]
         status = "waiting" if pending else "done"
-        store.set_status(thread_id, status)
+        store.set_status(run_id, status)
         answer = None
         if not pending:
             last = result["messages"][-1]
-            answer = text_of(last) if isinstance(last, AIMessage) else ""
-            answer = answer or "I could not find an answer to that. Try asking in other words."
+            answer = (text_of(last) if isinstance(last, AIMessage) else "") or \
+                "I could not find an answer to that. Try asking in other words."
         # Audit line: who, which model, which agents and tools. Questions and answers are not logged.
-        log.info("run company=%s user=%s thread=%s model=%s status=%s steps=%s seconds=%.1f", company,
-                 me["user"]["id"], thread_id, models.used, status,
-                 "|".join(f"{s['agent']}:{s['kind']}" for s in steps) or "-", time.monotonic() - started)
-        return {
-            "thread_id": thread_id, "status": status, "answer": answer,
-            "approval": {"id": pending[0].id, **pending[0].value} if pending else None,
-            "steps": steps, "sources": toolbox.sources, "model": models.used,
-        }
+        log.info("run company=%s by=%s run=%s model=%s status=%s steps=%s seconds=%.1f", company, who, run_id,
+                 models.used, status, "|".join(f"{s['agent']}:{s['kind']}" for s in steps) or "-",
+                 time.monotonic() - started)
+        return {"thread_id": run_id, "status": status, "answer": answer,
+                "approval": {"id": pending[0].id, **pending[0].value} if pending else None,
+                "steps": steps, "sources": toolbox.sources, "model": models.used}
 
+    def run_workflow(company: str, key: str) -> dict:
+        """One workflow run with the agents' read-only identity (nobody is signed in)."""
+        workflow = WORKFLOWS[key]
+        api = CoreApi(http, settings.core_api_url, settings.internal_token, company, agent=True)
+        ai = api.get("/ai-settings")
+        graph, models, toolbox = graph_for(api, ai, ai.get("company_name") or company, ["read-only agent"])
+        run_id = store.new_run(company, AGENT_USER, workflow.name, kind="workflow", workflow=key)
+        payload = {"messages": [HumanMessage(message_for(workflow))], "delegations": 0}
+        try:
+            return execute(graph, models, toolbox, run_id, payload, company, "workflow:" + key)
+        except HTTPException:
+            store.set_status(run_id, "failed")
+            raise
+
+    def tick(now: datetime | None = None) -> list[str]:
+        """Start every workflow that is due. Returns the ones started (used by tests)."""
+        now = now or datetime.now(zone)
+        started = []
+        for row in store.enabled_workflows():
+            if row["key"] in WORKFLOWS and is_due(row["run_at"], row["last_run_on"], now) \
+                    and store.claim(row["company"], row["key"], now.date()):
+                started.append(f"{row['company']}/{row['key']}")
+                try:
+                    run_workflow(row["company"], row["key"])
+                except Exception as error:  # one failing workflow must not stop the others
+                    log.warning("workflow %s/%s failed: %s", row["company"], row["key"], error)
+        return started
+
+    def scheduler(stop: threading.Event):
+        while not stop.wait(settings.scheduler_seconds):
+            try:
+                tick()
+            except Exception as error:
+                log.warning("scheduler: %s", error)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        stop = threading.Event()
+        if settings.scheduler_seconds > 0 and settings.internal_token:
+            threading.Thread(target=scheduler, args=(stop,), daemon=True, name="workflows").start()
+            log.info("workflow scheduler on (every %ss, time zone %s)", settings.scheduler_seconds, settings.timezone)
+        yield
+        stop.set()
+
+    app = FastAPI(title="SupplySense agents", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.state.tick = tick
+
+    # Conversations ----------------------------------------------------------
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "agents"}
 
     @app.post("/runs")
     def start(data: RunIn, authorization: str | None = Header(default=None)):
-        me, models, toolbox, graph = session(data.company, authorization)
+        api, me, ai = person(data.company, authorization)
         user_id = me["user"]["id"]
         if data.thread_id:
-            thread = store.thread(data.thread_id, data.company, user_id)
-            if thread is None:
+            run = store.run(data.thread_id, data.company, user_id)
+            if run is None or run["kind"] != "chat" or run["user_id"] != user_id:
                 raise HTTPException(404, "Conversation not found")
-            if thread["status"] == "waiting":
+            if run["status"] == "waiting":
                 raise HTTPException(409, "Approve or reject the waiting action first")
-            thread_id = data.thread_id
+            run_id = data.thread_id
         else:
-            thread_id = store.new_thread(data.company, user_id, data.message)
+            run_id = store.new_run(data.company, user_id, data.message)
+        graph, models, toolbox = graph_for(api, ai, me["company"]["name"], me["company"]["roles"])
         payload = {"messages": [HumanMessage(data.message)], "delegations": 0}
-        return run(graph, models, toolbox, thread_id, payload, me, data.company)
+        return execute(graph, models, toolbox, run_id, payload, data.company, user_id)
 
-    @app.post("/runs/{thread_id}/resume")
-    def resume(thread_id: str, data: ResumeIn, authorization: str | None = Header(default=None)):
-        me, models, toolbox, graph = session(data.company, authorization)
-        thread = store.thread(thread_id, data.company, me["user"]["id"])
-        if thread is None:
-            raise HTTPException(404, "Conversation not found")
-        if thread["status"] != "waiting":
+    @app.post("/runs/{run_id}/resume")
+    def resume(run_id: str, data: ResumeIn, authorization: str | None = Header(default=None)):
+        api, me, ai = person(data.company, authorization)
+        run = store.run(run_id, data.company, me["user"]["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found")
+        if run["status"] != "waiting":
             raise HTTPException(409, "Nothing is waiting for approval")
-        return run(graph, models, toolbox, thread_id, Command(resume={"approved": data.approved}), me, data.company)
+        # The approving person's token: the action runs with their roles and limits.
+        graph, models, toolbox = graph_for(api, ai, me["company"]["name"], me["company"]["roles"])
+        return execute(graph, models, toolbox, run_id, Command(resume={"approved": data.approved}), data.company,
+                       me["user"]["id"])
+
+    # Agent Studio -----------------------------------------------------------
+    @app.get("/studio/runs")
+    def list_runs(company: str = Query(max_length=100), status: str | None = Query(default=None, max_length=20),
+                  authorization: str | None = Header(default=None)):
+        _api, me, _ai = person(company, authorization)
+        user_id = me["user"]["id"]
+        return [{"id": r["id"], "kind": r["kind"], "workflow": r["workflow"], "title": r["title"],
+                 "status": r["status"], "started_by": "you" if r["user_id"] == user_id else "workflow",
+                 "created_at": r["created_at"], "updated_at": r["updated_at"]}
+                for r in store.list_runs(company, user_id, status)]
+
+    @app.get("/studio/runs/{run_id}")
+    def get_run(run_id: str, company: str = Query(max_length=100), authorization: str | None = Header(default=None)):
+        _api, me, _ai = person(company, authorization)
+        run = store.run(run_id, company, me["user"]["id"])
+        if run is None:
+            raise HTTPException(404, "Run not found")
+        state = reader.get_state({"configurable": {"thread_id": run_id}})
+        conversation: list[dict] = []
+        for message in state.values.get("messages", []):
+            if isinstance(message, HumanMessage):
+                conversation.append({"question": message.content, "answer": None})
+            elif isinstance(message, AIMessage) and not message.tool_calls and conversation:
+                conversation[-1]["answer"] = text_of(message)
+        pending = list(getattr(state, "interrupts", ()) or ())
+        return {"id": run["id"], "kind": run["kind"], "workflow": run["workflow"], "title": run["title"],
+                "status": run["status"], "created_at": run["created_at"], "updated_at": run["updated_at"],
+                "conversation": conversation, "steps": state.values.get("steps", []),
+                "approval": {"id": pending[0].id, **pending[0].value} if pending and run["status"] == "waiting"
+                else None}
+
+    @app.get("/studio/workflows")
+    def list_workflows(company: str = Query(max_length=100), authorization: str | None = Header(default=None)):
+        _api, me, _ai = person(company, authorization)
+        saved, last = store.workflow_settings(company), store.last_runs(company)
+        can_change = bool(MANAGE_ROLES.intersection(me["company"]["roles"]))
+        return {"timezone": settings.timezone, "scheduler": bool(settings.internal_token), "workflows": [{
+            "key": w.key, "name": w.name, "agent": w.agent, "description": w.description,
+            "enabled": saved.get(w.key, {}).get("enabled", False),
+            "run_at": saved.get(w.key, {}).get("run_at", w.default_time),
+            "last_run": {k: last[w.key][k] for k in ("id", "status", "created_at")} if w.key in last else None,
+            "can_change": can_change} for w in WORKFLOWS.values()]}
+
+    def manager(company: str, authorization: str | None, key: str):
+        _api, me, _ai = person(company, authorization)
+        if key not in WORKFLOWS:
+            raise HTTPException(404, "Workflow not found")
+        if not MANAGE_ROLES.intersection(me["company"]["roles"]):
+            raise HTTPException(403, "Only owners and admins manage workflows")
+        return me
+
+    @app.put("/studio/workflows/{key}")
+    def save_workflow(key: str, data: WorkflowIn, company: str = Query(max_length=100),
+                      authorization: str | None = Header(default=None)):
+        me = manager(company, authorization, key)
+        if not valid_time(data.run_at):
+            raise HTTPException(422, "Time must be HH:MM")
+        store.save_workflow(company, key, data.enabled, data.run_at, me["user"]["id"])
+        return list_workflows(company, authorization)
+
+    @app.post("/studio/workflows/{key}/run")
+    def run_now(key: str, company: str = Query(max_length=100), authorization: str | None = Header(default=None)):
+        manager(company, authorization, key)
+        if not settings.internal_token:
+            raise HTTPException(409, "Workflows are not set up (AGENTS_INTERNAL_TOKEN is empty)")
+        try:
+            return run_workflow(company, key)
+        except CoreApiError as error:
+            raise HTTPException(error.status, error.detail)
 
     return app
 

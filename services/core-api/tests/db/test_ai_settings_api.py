@@ -39,3 +39,19 @@ def test_only_owners_and_platform_admins_change_the_switches(client, setup):
     assert ok(client.get(f"{base(setup, 'ember')}/ai-settings", headers=dana))["can_change"] is False
     assert client.put("/platform/ai-settings", json={"cloud_enabled": True}, headers=dana).status_code == 403
     assert client.get("/platform/ai-settings", headers=dana).status_code == 403
+
+
+def test_the_agents_read_only_identity(client, setup, monkeypatch):
+    """Scheduled workflows read as a read-only agent member; any change is refused (ADR 0005)."""
+    from app.config import settings
+
+    url = f"{base(setup, 'ember')}/collections"
+    agent = {"X-Agent-Token": "agents-secret"}
+    assert client.get(url, headers=agent).status_code == 401  # turned off while no token is configured
+
+    monkeypatch.setattr(settings, "agents_token", "agents-secret")
+    assert ok(client.get(url, headers=agent))["invoices"] == []
+    assert ok(client.get(f"{base(setup, 'ember')}/ai-settings", headers=agent))["company_name"].startswith("Ember Roasters")
+    assert client.post(f"{url}/reminders/run", headers=agent).status_code == 403  # reading only
+    assert client.get(url, headers={"X-Agent-Token": "wrong"}).status_code == 401
+    assert client.get("/companies/no-such-company/collections", headers=agent).status_code == 404

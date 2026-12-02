@@ -19,6 +19,22 @@ browser ─/agents/runs─▶ gateway (adds the person's token) ─▶ agents �
 | Procurement | Catalogue, low stock, suppliers, POs | Draft a purchase order |
 | Sales | Customers' orders, customer invoices | Accept a new order |
 
+**Agent Studio and workflows** (web page "Agent Studio")
+
+| Workflow | Agent | Default time |
+| --- | --- | --- |
+| Morning collections: rank overdue customers, prepare due reminders | Collections | 08:00 |
+| Matching exceptions: explain each exception, propose approve or dispute | Payables | 09:00 |
+| Low stock: propose a draft purchase order to restock | Procurement | 07:30 |
+| New customer orders: check stock, propose accepting | Sales | 08:30 |
+
+Owners and admins turn workflows on, pick the time (`AGENTS_TIMEZONE`) or press **Run now**. A scheduler in the
+service starts due workflows once a day (a database "claim" stops two copies of the service both running one).
+Workflow runs have no signed-in person: the core API accepts the shared secret `AGENTS_INTERNAL_TOKEN` as a
+**read-only agent member** (role `viewer`), so they can read but never change anything. Their actions wait in the
+**approvals inbox**; whoever approves makes the change with their own token and roles. **Run history** shows every
+run (your own conversations and all workflow runs) with its step-by-step trace.
+
 **Safety by design**
 
 - Business data only through the core API with the signed-in person's token: roles and row-level security apply.
@@ -34,17 +50,19 @@ browser ─/agents/runs─▶ gateway (adds the person's token) ─▶ agents �
 
 | File | What it does |
 | --- | --- |
-| `app/main.py` | `POST /runs` (ask; new or continued conversation), `POST /runs/{id}/resume` (approve / reject) |
+| `app/main.py` | `POST /runs`, `POST /runs/{id}/resume`; Studio: `GET /studio/runs[/{id}]`, `GET/PUT /studio/workflows[/{key}]`, `POST /studio/workflows/{key}/run`; the scheduler |
 | `app/graph.py` | The LangGraph graph: supervisor → specialist ⇄ act → report → supervisor → answer |
 | `app/agents.py` | The supervisor and specialists: descriptions, instructions, tools |
 | `app/tools.py` | Reads, and actions in two steps (prepare = check and describe; execute = after approval) |
 | `app/models.py` | Local and cloud chat models, fallback, repairs for small-model slips |
 | `app/rag.py` | Retrieval over `app/knowledge/*.md` with BM25 |
-| `app/store.py` | Which company and person each conversation belongs to |
+| `app/store.py` | Runs (conversations and workflow runs) and each company's workflow settings |
+| `app/workflows.py` | The built-in workflows and when one is due |
 
 Settings (`AGENTS_` prefix): `CORE_API_URL`, `DATABASE_URL` (empty = in memory), `OLLAMA_URL`, `OLLAMA_MODEL`,
 `CLOUD_PROVIDER` (`bedrock` / `anthropic` / `openai`), `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, `ANTHROPIC_API_KEY`,
-`ANTHROPIC_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `MAX_AGENT_STEPS`, `MAX_DELEGATIONS`.
+`ANTHROPIC_MODEL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `MAX_AGENT_STEPS`, `MAX_DELEGATIONS`, `INTERNAL_TOKEN`,
+`TIMEZONE`, `SCHEDULER_SECONDS`.
 
 Tests use scripted chat models and a fake core API, so no LLM is needed:
 

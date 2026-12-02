@@ -16,7 +16,9 @@ from app.config import Settings
 from app.main import create_app
 from app.store import Store
 
-SETTINGS = Settings(core_api_url="http://core-api:8000", ollama_url="http://ollama:11434")
+SETTINGS = Settings(core_api_url="http://core-api:8000", ollama_url="http://ollama:11434",
+                    internal_token="agents-secret", scheduler_seconds=0)
+AGENT_SECRET = "agents-secret"
 TOKEN, OTHER_TOKEN = "person-token", "colleague-token"
 
 SUPPLIER_INVOICES = [
@@ -56,12 +58,19 @@ class FakeCoreApi:
 
     def posts(self) -> list[tuple[str, dict | None, str]]:
         return [(r.url.path.removeprefix("/companies/ember"), json.loads(r.content) if r.content else None,
-                 r.headers["authorization"]) for r in self.requests if r.method == "POST"]
+                 r.headers.get("authorization")) for r in self.requests if r.method == "POST"]
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         token = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if token not in (TOKEN, OTHER_TOKEN):
+        agent = request.headers.get("x-agent-token")
+        if agent is not None:  # the agents' read-only identity (scheduled workflows)
+            if agent != AGENT_SECRET:
+                return httpx2.Response(401, json={"detail": "Invalid agent token"})
+            if request.method != "GET":
+                return httpx2.Response(403, json={"detail": "Read only"})
+            token = "agent"
+        elif token not in (TOKEN, OTHER_TOKEN):
             return httpx2.Response(401, json={"detail": "Not signed in"})
         if not request.url.path.startswith("/companies/ember/"):
             return httpx2.Response(404, json={"detail": "Company not found"})
@@ -77,10 +86,11 @@ class FakeCoreApi:
             return ok({"number": "NEW-1", "status": "created"}, 201)
         if path == "/me":
             user = "u-1" if token == TOKEN else "u-2"
-            return ok({"company": {"alias": "ember", "name": "Ember Roasters", "roles": ["owner"]},
+            roles = ["owner"] if token == TOKEN else ["ap", "ar"]
+            return ok({"company": {"alias": "ember", "name": "Ember Roasters", "roles": roles},
                        "user": {"id": user, "username": user}})
         if path == "/ai-settings":
-            return ok(self.ai)
+            return ok({**self.ai, "company_name": "Ember Roasters"})
         if path == "/supplier-invoices":
             return ok([r for r in SUPPLIER_INVOICES if (not q or q in r["number"] or q in r["supplier_invoice_number"]
                                                         or q in r["supplier_name"].upper())

@@ -103,6 +103,8 @@ services:
       # Late-payment risk on Collections comes from the internal ML service (optional: off if it is down).
       CORE_API_ML_SERVICE_URL: http://ml-service:8000
       CORE_API_ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN}
+      # Lets scheduled agent workflows read (only read) a company's data (ADR 0005)
+      CORE_API_AGENTS_TOKEN: ${AGENTS_INTERNAL_TOKEN:?Add AGENTS_INTERNAL_TOKEN to deploy/local/.env}
     ports:
       - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
     healthcheck:
@@ -140,6 +142,9 @@ services:
     environment:
       AGENTS_CORE_API_URL: http://core-api:8000
       AGENTS_DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?Add AGENTS_DB_PASSWORD to deploy/local/.env}@postgres:5432/agents
+      # Scheduled workflows: shared secret with the core API (read-only identity) and the schedule's time zone
+      AGENTS_INTERNAL_TOKEN: ${AGENTS_INTERNAL_TOKEN:?Add AGENTS_INTERNAL_TOKEN to deploy/local/.env}
+      AGENTS_TIMEZONE: ${AGENTS_TIMEZONE:-America/New_York}
       AGENTS_OLLAMA_URL: http://host.docker.internal:11434   # Ollama running on your Mac
       AGENTS_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
       # Cloud model: only used when the platform admin and the company owner switch cloud AI on.

@@ -1,6 +1,7 @@
 """Checks every request: a genuine token, the company in the URL, an active membership (ADR 0001, ADR 0003).
 
     1. Token is genuine   signed by our Keycloak, not expired, issued to one of our apps   -> else 401
+                          (or: the agents service's shared secret -> a read-only "agent" member, see below)
     2. Company in token   the URL's company alias is in the token's "organization" list   -> else 403
     3. Membership         an active membership row in our database, which gives the roles -> else 403
     4. Context            set_tenant_context(company, user) so row-level security filters every query
@@ -12,13 +13,14 @@ Endpoints get these checks by asking for a dependency:
 
 from __future__ import annotations
 
+import hmac
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Connection, text
 
@@ -157,11 +159,43 @@ _MEMBERSHIP_QUERY = text("""
 """)
 
 
+# The AI agents' own identity, for scheduled workflows (ADR 0005). It may only read: its only role is "viewer",
+# and every change in the API requires a real role, so a change always waits for a person to approve and make it.
+AGENT_USER_ID = uuid.UUID("5a9e7a6e-0000-4000-8000-00000000a9e7")
+AGENT_ROLES = frozenset({"viewer"})
+
+_DIRECTORY_QUERY = text("SELECT company_id FROM companies.directory WHERE alias = :alias")
+_COMPANY_QUERY = text("SELECT name, status FROM companies.companies WHERE id = :id")
+
+
+def _agent_context(company_alias: str, token: str, connection: Connection) -> CompanyContext:
+    if not settings.agents_token or not hmac.compare_digest(token, settings.agents_token):
+        raise _unauthorized("Invalid agent token")
+    company_id = connection.execute(_DIRECTORY_QUERY, {"alias": company_alias}).scalar()
+    if company_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Company not found")
+    set_tenant_context(connection, company_id=company_id, user_id=AGENT_USER_ID)
+    row = connection.execute(_COMPANY_QUERY, {"id": company_id}).one()
+    if row.status != "active":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This company is suspended")
+    principal = Principal(user_id=AGENT_USER_ID, username="supplysense-agent", email=None,
+                          name="SupplySense agents", organizations=frozenset({company_alias}),
+                          realm_roles=frozenset())
+    return CompanyContext(company_id=company_id, alias=company_alias, name=row.name, roles=AGENT_ROLES,
+                          principal=principal, connection=connection)
+
+
 def company_context(
     company_alias: str,
-    principal: Principal = Depends(current_principal),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    verifier: TokenVerifier = Depends(get_token_verifier),
+    agent_token: str | None = Header(default=None, alias="X-Agent-Token"),
     connection: Connection = Depends(get_connection),
 ) -> CompanyContext:
+    if credentials is None and agent_token is not None:
+        return _agent_context(company_alias, agent_token, connection)
+    principal = current_principal(credentials, verifier)
+
     # Check 2: Keycloak says this person belongs to the company.
     if company_alias not in principal.organizations:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not a member of this company")

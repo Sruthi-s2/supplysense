@@ -38,6 +38,7 @@ class CompanyAiSettings(BaseModel):
 
     platform_cloud_enabled: bool  # the platform admin made a cloud model available
     cloud_opt_in: bool            # this company's owner opted in
+    company_name: str = ""
     use_cloud: bool               # both: the AI agents may use the cloud model
     provider: str
     can_change: bool              # owners and admins of this company

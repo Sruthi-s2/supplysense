@@ -79,6 +79,7 @@ def get_company_ai(company: CompanyContext) -> CompanyAiSettings:
     opted_in = bool(company.connection.execute(
         select(Company.cloud_ai_opt_in).where(Company.id == company.company_id)).scalar())
     return CompanyAiSettings(platform_cloud_enabled=platform, cloud_opt_in=opted_in, use_cloud=platform and opted_in,
+                             company_name=company.name,
                              provider="Cloud model" if platform and opted_in else "Local model (Qwen)",
                              can_change=company.has_role(*OWNER_ROLES))
 

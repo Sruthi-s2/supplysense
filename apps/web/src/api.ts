@@ -576,11 +576,56 @@ export interface CompanyAiSettings {
   can_change: boolean;
 }
 
+export type RunStatus = "done" | "waiting" | "failed";
+
+export interface StudioRun {
+  id: string;
+  kind: "chat" | "workflow";
+  workflow: string | null;
+  title: string;
+  status: RunStatus;
+  started_by: "you" | "workflow";
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StudioRunDetail extends Omit<StudioRun, "started_by"> {
+  conversation: { question: string; answer: string | null }[];
+  steps: AgentStep[];
+  approval: AgentApproval | null;
+}
+
+export interface AgentWorkflow {
+  key: string;
+  name: string;
+  agent: string;
+  description: string;
+  enabled: boolean;
+  run_at: string;
+  last_run: { id: string; status: RunStatus; created_at: string } | null;
+  can_change: boolean;
+}
+
+export interface AgentWorkflows {
+  timezone: string;
+  scheduler: boolean;
+  workflows: AgentWorkflow[];
+}
+
 export const agentsApi = {
   ask: (alias: string, message: string, threadId?: string | null) =>
     request<AgentRun>("POST", "/agents/runs", { company: alias, message, thread_id: threadId ?? null }),
   decide: (alias: string, threadId: string, approved: boolean) =>
     request<AgentRun>("POST", `/agents/runs/${threadId}/resume`, { company: alias, approved }),
+  runs: (alias: string, status?: RunStatus) =>
+    getJson<StudioRun[]>(`/agents/studio/runs?company=${encodeURIComponent(alias)}${status ? `&status=${status}` : ""}`),
+  run: (alias: string, id: string) =>
+    getJson<StudioRunDetail>(`/agents/studio/runs/${id}?company=${encodeURIComponent(alias)}`),
+  workflows: (alias: string) => getJson<AgentWorkflows>(`/agents/studio/workflows?company=${encodeURIComponent(alias)}`),
+  saveWorkflow: (alias: string, key: string, enabled: boolean, run_at: string) =>
+    request<AgentWorkflows>("PUT", `/agents/studio/workflows/${key}?company=${encodeURIComponent(alias)}`, { enabled, run_at }),
+  runWorkflow: (alias: string, key: string) =>
+    request<AgentRun>("POST", `/agents/studio/workflows/${key}/run?company=${encodeURIComponent(alias)}`),
   companySettings: (alias: string) => getJson<CompanyAiSettings>(`${company(alias)}/ai-settings`),
   setCompanyCloud: (alias: string, cloud_opt_in: boolean) =>
     request<CompanyAiSettings>("PUT", `${company(alias)}/ai-settings`, { cloud_opt_in }),

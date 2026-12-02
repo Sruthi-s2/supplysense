@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     ml_service_url: str = ""
     ml_service_token: str = ""
 
+    # Shared secret of the AI agents service, for workflows that run with nobody signed in (ADR 0005).
+    # With it the agents read one company's data as a read-only "agent" member; they can never change anything:
+    # every change is approved and made later by a person with their own token. Empty = turned off.
+    agents_token: str = ""
+
     @property
     def allowed_client_ids(self) -> frozenset[str]:
         return frozenset(client.strip() for client in self.allowed_clients.split(",") if client.strip())

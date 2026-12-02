@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Bot,
   Boxes,
   FileText,
   HandCoins,
@@ -27,6 +28,7 @@ export interface NavGroup {
 // The modules, grouped the way a business thinks about them. Items without a path are shown as "Soon".
 export const NAVIGATION: NavGroup[] = [
   { label: "Overview", items: [{ title: "Home", icon: Home, path: "" }] },
+  { label: "AI agents", items: [{ title: "Agent Studio", icon: Bot, path: "agents" }] },
   {
     label: "Buy",
     items: [

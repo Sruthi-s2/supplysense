@@ -42,5 +42,6 @@ with the approving person's token. Conversations are kept by LangGraph's Postgre
   makes changes, so re-running the node on resume repeats nothing.
 - Local Qwen works for simple questions; multi-step orchestration works much better with a cloud model, so cloud
   models (Bedrock first) are recommended when the company owner opts in, with automatic fallback to the local model.
-- Next: scheduled and event workflows that start runs by themselves (approvals then wait in an inbox), a Studio page
-  for run history and traces, and a Document agent.
+- Workflows run on a schedule with nobody signed in. The core API accepts the agents' shared secret as a read-only
+  member ("viewer"), so a workflow can read but never change; its proposed actions wait in an approvals inbox and run
+  with the approving person's token. The Agent Studio page shows the inbox, the workflows and every run's trace.

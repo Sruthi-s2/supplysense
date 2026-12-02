@@ -119,7 +119,7 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
         # Redis and the HTTP client are blocking, so the work runs in a worker thread, keeping the server responsive.
         return await run_in_threadpool(forward_blocking, settings.core_api_url, path, request, body, 30)
 
-    @app.api_route("/agents/{path:path}", methods=["GET", "POST"])
+    @app.api_route("/agents/{path:path}", methods=["GET", "POST", "PUT"])
     async def forward_to_agents(path: str, request: Request):
         body = await request.body()
         # A local model can take a while to answer, so the timeout is longer than for the core API.

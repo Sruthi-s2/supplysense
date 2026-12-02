@@ -70,3 +70,12 @@ def test_agents_need_a_session_and_our_own_pages(client, signed_in, servers):
     signed_in.cookies.clear()
     assert signed_in.post("/agents/runs", json={}, headers={"Origin": SETTINGS.public_url}).status_code == 401
     assert not servers.agents_requests
+
+
+def test_agent_studio_reads_and_settings_are_forwarded(signed_in, servers):
+    assert signed_in.get("/agents/studio/runs?company=ember-roasters&status=waiting").status_code == 200
+    sent = servers.agents_requests[-1]
+    assert sent.url.path == "/studio/runs" and sent.url.params["status"] == "waiting"
+    response = signed_in.put("/agents/studio/workflows/low-stock?company=ember-roasters",
+                             json={"enabled": True, "run_at": "07:30"}, headers={"Origin": SETTINGS.public_url})
+    assert response.status_code == 200 and servers.agents_requests[-1].method == "PUT"

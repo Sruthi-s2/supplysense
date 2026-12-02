@@ -30,6 +30,12 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-5-mini"
     openai_base_url: str = "https://api.openai.com/v1"
 
+    # Workflows (scheduled agent runs with nobody signed in): the shared secret the core API accepts for a
+    # read-only "agent" member, the time zone of the schedule, and how often to check for due workflows.
+    internal_token: str = ""
+    timezone: str = "UTC"
+    scheduler_seconds: int = 60  # 0 = no scheduler (workflows still run with "Run now")
+
     max_agent_steps: int = 6        # model turns of one specialist per task
     max_delegations: int = 4        # specialist tasks per question
     llm_timeout_seconds: int = 120
