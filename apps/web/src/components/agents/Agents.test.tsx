@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsPanel } from "@/components/agents/AgentsPanel";
+import { AgentTeam } from "@/components/agents/agentStyle";
 import { NoCompany } from "@/components/NoCompany";
 
 const COMPANY = { alias: "ember", name: "Ember Roasters", roles: ["owner" as const] };
@@ -59,7 +60,7 @@ describe("Agents panel", () => {
     const user = await openAndAsk("Approve Bean Brothers' invoice");
     const card = await screen.findByRole("group", { name: "Approve for payment" });
     expect(within(card).getByText("Payables agent asks for approval")).toBeInTheDocument();
-    expect(calls.find((c) => c.path === "/agents/runs")!.body).toEqual({ company: "ember", message: "Approve Bean Brothers' invoice", thread_id: null });
+    expect(calls.find((c) => c.path === "/agents/runs")!.body).toEqual({ company: "ember", message: "Approve Bean Brothers' invoice", thread_id: null, agent: null });
     expect(screen.getByLabelText("Your question")).toBeDisabled();
 
     await user.click(within(card).getByRole("button", { name: /approve/i }));
@@ -114,5 +115,20 @@ describe("Platform cloud AI switch", () => {
     render(<NoCompany me={{ user: { id: "u", username: "admin", email: null, name: null }, platform_admin: true, companies: [] }} />);
     await user.click(await screen.findByRole("checkbox"));
     expect(calls.find((c) => c.method === "PUT")).toEqual({ method: "PUT", path: "/api/platform/ai-settings", body: { cloud_enabled: true } });
+  });
+});
+
+describe("Talking to one agent directly", () => {
+  it("an agent's card opens the chat with that agent, and questions go only to it", async () => {
+    const calls = mockServer(DONE);
+    const user = userEvent.setup();
+    render(<><AgentsPanel company={COMPANY} /><AgentTeam /></>);
+    await user.click(screen.getByRole("button", { name: "Chat with the Collections agent" }));
+    expect(await screen.findByRole("heading", { name: /collections agent/i })).toBeInTheDocument();
+    await user.click(screen.getByText("Who should we chase first today?"));
+    await screen.findByText("SI-00001 is approved for EUR 400.00.");
+    expect(calls.find((c) => c.path === "/agents/runs")!.body.agent).toBe("collections");
+    await user.click(screen.getByRole("button", { name: "All agents" }));
+    expect(screen.getByText("Which supplier invoices are in exception, and why?")).toBeInTheDocument();  // new conversation
   });
 });

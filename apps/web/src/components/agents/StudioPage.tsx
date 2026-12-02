@@ -138,7 +138,7 @@ export function StudioPage() {
               </Button>
             </div>
           </div>
-          <AgentTeam />
+          <AgentTeam routines={Object.fromEntries((workflows?.workflows ?? []).map((w) => [w.agent, { name: w.name, run_at: w.run_at, enabled: w.enabled }]))} />
         </div>
       </section>
 
@@ -185,7 +185,8 @@ export function StudioPage() {
 
           <TabsContent value="workflows" className="space-y-3 pt-4">
             <p className="text-sm text-muted-foreground">
-              Each workflow runs once a day from its time ({workflows.timezone}) with read-only access; changes wait in Approvals.
+              A workflow is an agent's daily routine: at its time ({workflows.timezone}) the agent does that job by itself with
+              read-only access, and anything it wants to change waits in Approvals for a person.
               {!workflows.scheduler && " Workflows are not set up on this server (AGENTS_INTERNAL_TOKEN is empty)."}
             </p>
             <Card className="p-0">

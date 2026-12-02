@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import operator
+import uuid
 from datetime import date
 from typing import Annotated, TypedDict
 
@@ -39,6 +40,7 @@ class State(TypedDict, total=False):
     task_call_id: str | None
     agent_turns: int
     delegations: int
+    direct: str | None  # the person chose to talk to one specialist directly (no supervisor in between)
     steps: Annotated[list[dict], operator.add]
 
 
@@ -51,6 +53,20 @@ def build(models: Models, toolbox: Toolbox, company: str, roles: list[str], chec
     context = {"company": company, "roles": ", ".join(roles) or "none", "today": date.today().isoformat()}
 
     def supervisor(state: State):
+        direct = state.get("direct")
+        if direct in SPECIALISTS and isinstance(state["messages"][-1], HumanMessage):
+            # Direct chat: the question goes straight to the chosen specialist, without asking the model to route.
+            question = state["messages"][-1].content
+            call_id = f"direct-{uuid.uuid4().hex[:12]}"
+            handover = AIMessage(content="", name="supervisor", tool_calls=[
+                {"name": "delegate", "args": {"agent": direct, "task": question}, "id": call_id, "type": "tool_call"}])
+            return Command(goto="specialist", update={
+                "messages": [handover],
+                "work": [RemoveMessage(id=REMOVE_ALL_MESSAGES), HumanMessage(f"The person asks you directly: {question}")],
+                "agent": direct, "task_call_id": call_id, "agent_turns": 0,
+                "delegations": state.get("delegations", 0) + 1,
+                "steps": [{"agent": direct, "kind": "delegate", "detail": f"Asked directly: {question[:200]}"}],
+            })
         system = SystemMessage(SUPERVISOR.format(specialists=specialists_text(), **context))
         can_delegate = state.get("delegations", 0) < max_delegations
         reply = models.invoke([system] + state["messages"], [SEARCH_HELP, DELEGATE] if can_delegate else [SEARCH_HELP])
@@ -144,11 +160,15 @@ def build(models: Models, toolbox: Toolbox, company: str, roles: list[str], chec
     def report(state: State):
         spec = SPECIALISTS[state["agent"]]
         text = text_of(state["work"][-1]) or "I found nothing to report."
-        return Command(goto="supervisor", update={
+        update = {
             "messages": [ToolMessage(text, tool_call_id=state["task_call_id"], name="delegate")],
             "steps": [{"agent": spec.name, "kind": "report", "detail": text[:300]}],
             "agent": None, "task_call_id": None,
-        })
+        }
+        if state.get("direct") == spec.name:  # direct chat: the specialist's own words are the answer
+            update["messages"].append(AIMessage(content=text, name=spec.name))
+            return Command(goto=END, update=update)
+        return Command(goto="supervisor", update=update)
 
     graph = StateGraph(State)
     graph.add_node("supervisor", supervisor)

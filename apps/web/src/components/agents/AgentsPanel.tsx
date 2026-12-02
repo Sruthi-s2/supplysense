@@ -10,18 +10,29 @@ import {
   type Company,
   type CompanyAiSettings,
 } from "@/api";
-import { agentStyle } from "@/components/agents/agentStyle";
+import { AgentAvatar, agentStyle, SPECIALISTS } from "@/components/agents/agentStyle";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 
-const EXAMPLES = [
-  "Which customer invoices are overdue, and who is most likely to pay late?",
-  "Which supplier invoices are in exception, and why?",
-  "Which products are low on stock? Draft a purchase order to restock them.",
-  "Are there new sales orders waiting for us?",
-];
+const EXAMPLES: Record<string, string[]> = {
+  all: [
+    "Which customer invoices are overdue, and who is most likely to pay late?",
+    "Which supplier invoices are in exception, and why?",
+    "Which products are low on stock? Draft a purchase order to restock them.",
+    "Are there new sales orders waiting for us?",
+  ],
+  collections: ["Who should we chase first today?", "Send the payment reminders that are due.", "How much is overdue by more than 30 days?"],
+  payables: ["Which supplier invoices are in exception, and why?", "What do we owe suppliers this week?", "Should we dispute any invoice?"],
+  procurement: ["Which products are low on stock?", "Draft a purchase order to restock what is low.", "Which suppliers did we buy from recently?"],
+  sales: ["Are there new orders waiting for us?", "Can we fulfil the new orders from stock?", "Which customer invoices are still open?"],
+};
+
+/** Open "Ask SupplySense" from anywhere, optionally straight to one agent (e.g. from an agent's card). */
+export function openAgentChat(agent?: string) {
+  window.dispatchEvent(new CustomEvent("supplysense:ask", { detail: { agent: agent ?? null } }));
+}
 
 export const AGENT_NAMES: Record<string, string> = {
   supervisor: "Supervisor",
@@ -50,6 +61,7 @@ export function AgentsPanel({ company }: { company: Company }) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [settings, setSettings] = useState<CompanyAiSettings | null>(null);
+  const [agent, setAgent] = useState<string | null>(null);  // null = everyone (the supervisor routes)
   const end = useRef<HTMLDivElement>(null);
 
   const waiting = turns.some((t) => t.run?.status === "waiting" && !t.decision);
@@ -59,6 +71,19 @@ export function AgentsPanel({ company }: { company: Company }) {
     setThreadId(null);
     setSettings(null);
   }, [company.alias]);
+
+  useEffect(() => {
+    function onAsk(event: Event) {
+      const chosen = (event as CustomEvent<{ agent: string | null }>).detail?.agent ?? null;
+      setOpen(true);
+      setAgent((current) => {
+        if (current !== chosen) { setTurns([]); setThreadId(null); }
+        return chosen;
+      });
+    }
+    window.addEventListener("supplysense:ask", onAsk);
+    return () => window.removeEventListener("supplysense:ask", onAsk);
+  }, []);
 
   useEffect(() => {
     if (!open || settings) return;
@@ -87,7 +112,7 @@ export function AgentsPanel({ company }: { company: Company }) {
     setQuestion("");
     setBusy(true);
     try {
-      received(await agentsApi.ask(company.alias, content, threadId));
+      received(await agentsApi.ask(company.alias, content, threadId, agent));
     } catch (failure) {
       failed(failure);
     } finally {
@@ -116,6 +141,12 @@ export function AgentsPanel({ company }: { company: Company }) {
     setThreadId(null);
   }
 
+  function chooseAgent(next: string | null) {
+    if (busy || next === agent) return;
+    setAgent(next);
+    newConversation();
+  }
+
   async function changeCloud(on: boolean) {
     try {
       setSettings(await agentsApi.setCompanyCloud(company.alias, on));
@@ -139,12 +170,27 @@ export function AgentsPanel({ company }: { company: Company }) {
       <SheetContent className="flex w-full flex-col gap-0 sm:max-w-lg">
         <SheetHeader className="border-b">
           <SheetTitle className="flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" aria-hidden="true" /> Ask SupplySense
+            {agent ? <AgentAvatar agent={agent} size="sm" /> : <Sparkles className="size-4 text-primary" aria-hidden="true" />}
+            {agent ? agentStyle(agent).name : "Ask SupplySense"}
           </SheetTitle>
           <SheetDescription>
-            A supervisor hands your question to specialist agents (Collections, Payables, Procurement, Sales). They use
-            {" "}{company.name}'s data with your permissions, and only make changes you approve.
+            {agent
+              ? `${agentStyle(agent).role}. Works on ${company.name}'s data with your permissions and asks before changing anything.`
+              : `A supervisor hands your question to the right specialist agents. They use ${company.name}'s data with your permissions, and only make changes you approve.`}
           </SheetDescription>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who to ask">
+            {[null, ...SPECIALISTS].map((choice) => (
+              <button
+                key={choice ?? "all"}
+                type="button"
+                aria-pressed={agent === choice}
+                onClick={() => chooseAgent(choice)}
+                className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${agent === choice ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+              >
+                {choice ? agentStyle(choice).name.replace(" agent", "") : "All agents"}
+              </button>
+            ))}
+          </div>
           <div className="flex items-center justify-between gap-2">
             {settings ? <ModelSettings settings={settings} companyName={company.name} onChange={changeCloud} /> : <span />}
             {turns.length > 0 && (
@@ -159,7 +205,7 @@ export function AgentsPanel({ company }: { company: Company }) {
           {turns.length === 0 && (
             <div className="space-y-2">
               <p className="text-xs font-medium text-muted-foreground">Try asking</p>
-              {EXAMPLES.map((example) => (
+              {EXAMPLES[agent ?? "all"].map((example) => (
                 <button
                   key={example}
                   type="button"

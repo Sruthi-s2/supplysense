@@ -682,8 +682,8 @@ export const agentsApi = {
   readDocument: (alias: string, filename: string, contentType: string, dataBase64: string) =>
     request<DocumentRead>("POST", "/agents/documents/read",
       { company: alias, filename, content_type: contentType, data_base64: dataBase64 }),
-  ask: (alias: string, message: string, threadId?: string | null) =>
-    request<AgentRun>("POST", "/agents/runs", { company: alias, message, thread_id: threadId ?? null }),
+  ask: (alias: string, message: string, threadId?: string | null, agent?: string | null) =>
+    request<AgentRun>("POST", "/agents/runs", { company: alias, message, thread_id: threadId ?? null, agent: agent ?? null }),
   decide: (alias: string, threadId: string, approved: boolean) =>
     request<AgentRun>("POST", `/agents/runs/${threadId}/resume`, { company: alias, approved }),
   runs: (alias: string, status?: RunStatus) =>

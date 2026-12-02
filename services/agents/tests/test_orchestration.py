@@ -141,3 +141,32 @@ def test_metrics_count_runs_and_steps(client, model):
     assert 'agent_runs_total{kind="chat",model="Local model (Qwen)",status="done"}' in text
     assert 'agent_steps_total{agent="supervisor",kind="answer"}' in text
     assert 'http_requests_total{method="POST",route="/runs",service="agents",status="200"}' in text
+
+
+def test_talking_to_one_agent_directly_skips_the_supervisor(client, model, core):
+    model.use("get_receivables", only_overdue=True)
+    model.say("Corner Cafe owes EUR 200.00, 9 days overdue.")
+    body = client.post("/runs", json={"company": "ember", "message": "Who is overdue?", "agent": "collections"},
+                       headers={"Authorization": "Bearer person-token"}).json()
+    assert body["answer"] == "Corner Cafe owes EUR 200.00, 9 days overdue."
+    assert [(s["agent"], s["kind"]) for s in body["steps"]] == [
+        ("collections", "delegate"), ("collections", "tool"), ("collections", "report")]
+    assert len(model.calls) == 2 and "get_receivables" in model.calls[0]["tools"]  # no supervisor model call
+    # A follow-up in the same conversation still goes to the same agent with the history kept.
+    model.say("Still Corner Cafe.")
+    again = client.post("/runs", json={"company": "ember", "message": "And now?", "agent": "collections",
+                                       "thread_id": body["thread_id"]},
+                        headers={"Authorization": "Bearer person-token"}).json()
+    assert again["answer"] == "Still Corner Cafe."
+    assert client.post("/runs", json={"company": "ember", "message": "x", "agent": "nobody"},
+                       headers={"Authorization": "Bearer person-token"}).status_code == 422
+
+
+def test_direct_agent_actions_still_wait_for_approval(client, model, core):
+    model.use("send_reminders")
+    first = client.post("/runs", json={"company": "ember", "message": "Send the reminders", "agent": "collections"},
+                        headers={"Authorization": "Bearer person-token"}).json()
+    assert first["status"] == "waiting" and core.posts() == []
+    model.say("Sent 1 reminder.")
+    done = decide(client, first["thread_id"], True).json()
+    assert done["answer"] == "Sent 1 reminder." and core.posts()[0][0] == "/collections/reminders/run"

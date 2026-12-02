@@ -40,6 +40,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from app import graph as orchestration
+from app.agents import SPECIALISTS
 from app.config import Settings, settings as default_settings
 from app.core_api import CoreApi, CoreApiError
 from app.documents import DocumentError, read_invoice, read_with_anthropic, read_with_bedrock
@@ -72,6 +73,7 @@ class RunIn(BaseModel):
     company: str = Field(min_length=1, max_length=100)
     message: str = Field(min_length=1, max_length=4000)
     thread_id: str | None = Field(default=None, max_length=36)
+    agent: str | None = Field(default=None, max_length=30)  # talk to one specialist directly
 
 
 class ResumeIn(BaseModel):
@@ -233,6 +235,8 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
 
     @app.post("/runs")
     def start(data: RunIn, authorization: str | None = Header(default=None)):
+        if data.agent is not None and data.agent not in SPECIALISTS:
+            raise HTTPException(422, "Unknown agent")
         api, me, ai = person(data.company, authorization)
         user_id = me["user"]["id"]
         if data.thread_id:
@@ -245,7 +249,7 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
         else:
             run_id = store.new_run(data.company, user_id, data.message)
         graph, models, toolbox = graph_for(api, ai, me["company"]["name"], me["company"]["roles"])
-        payload = {"messages": [HumanMessage(data.message)], "delegations": 0}
+        payload = {"messages": [HumanMessage(data.message)], "delegations": 0, "direct": data.agent}
         return execute(graph, models, toolbox, run_id, payload, data.company, user_id)
 
     @app.post("/runs/{run_id}/resume")
