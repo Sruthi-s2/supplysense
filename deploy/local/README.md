@@ -12,6 +12,8 @@ Starts the shared infrastructure and the SupplySense services on a developer mac
 | web | The React web app (served through the gateway) | - |
 | core-api-migrate | Applies the core API's database migrations, then exits | - |
 | core-api | SupplySense core API (all business modules) | http://localhost:8001 (docs at `/docs`) |
+| ml-service | Internal ML models (payment-delay risk); only the core API reaches it | - |
+| agents | AI agents (LangGraph supervisor + specialists); reached through the gateway at `/agents/...` | - |
 
 ## First run
 
@@ -24,6 +26,29 @@ docker compose ps           # every service should be "running" or "healthy"
 
 Keycloak takes about a minute the first time. Then open http://localhost:8080 and sign in with
 `KEYCLOAK_ADMIN` / `KEYCLOAK_ADMIN_PASSWORD` from your `.env`.
+
+## AI agents
+
+The agents (a supervisor with Collections, Payables, Procurement and Sales agents) use Qwen through Ollama on your
+machine by default, not in Docker, so it can use the Mac's GPU.
+
+```bash
+ollama pull qwen2.5:7b     # once (about 4.7 GB); the 3B model is too weak for tool use
+ollama list                # the name must match OLLAMA_MODEL in .env
+```
+
+The agents keep conversations in their own database `agents`. A new PostgreSQL volume creates it by itself. For an
+existing volume, create it once (use the AGENTS_DB_PASSWORD from your .env):
+
+```bash
+docker compose exec postgres psql -U supplysense -d supplysense \
+  -c "CREATE USER agents WITH PASSWORD 'your-agents-password'" -c "CREATE DATABASE agents OWNER agents"
+```
+
+A cloud model is used only after the platform admin offers it and the company owner opts in. Choose it with
+`AGENTS_CLOUD_PROVIDER` (`bedrock`, `anthropic` or `openai`) and fill in what it needs: for Bedrock,
+`BEDROCK_MODEL_ID` and an access key (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) of an IAM user with Bedrock
+access. If the cloud model fails, the agents fall back to the local model.
 
 ## Everyday commands
 

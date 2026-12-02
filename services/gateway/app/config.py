@@ -22,6 +22,8 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://localhost:6379/0"
     core_api_url: str = "http://localhost:8001"
+    # The AI agents service (ADR 0004, 0005); it only ever acts with the signed-in person's own token.
+    agents_url: str = "http://localhost:8003"
     # The built web app (nginx). Every address that is not /auth, /api or /health is fetched from here.
     web_url: str = "http://localhost:3000"
     # Other pages allowed to send changes (comma separated), e.g. the Vite dev server http://localhost:5173.

@@ -52,3 +52,21 @@ def test_changes_from_our_own_pages_are_forwarded(signed_in, servers):
                               headers={"Origin": SETTINGS.public_url})
     assert response.status_code == 200
     assert servers.api_requests[-1].method == "POST"
+
+
+def test_agents_are_forwarded_with_the_access_token(signed_in, servers):
+    response = signed_in.post("/agents/runs", json={"company": "ember-roasters", "message": "hi"},
+                              headers={"Origin": SETTINGS.public_url})
+    assert response.status_code == 200
+    assert response.json()["path"] == "/runs"
+    sent = servers.agents_requests[-1]
+    assert sent.headers["authorization"] == "Bearer access-1"
+    assert "cookie" not in sent.headers
+    assert not servers.api_requests
+
+
+def test_agents_need_a_session_and_our_own_pages(client, signed_in, servers):
+    assert signed_in.post("/agents/runs", json={}, headers={"Origin": "https://evil.example"}).status_code == 403
+    signed_in.cookies.clear()
+    assert signed_in.post("/agents/runs", json={}, headers={"Origin": SETTINGS.public_url}).status_code == 401
+    assert not servers.agents_requests

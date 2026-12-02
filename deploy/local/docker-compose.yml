@@ -17,6 +17,7 @@ services:
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
       CORE_DB_OWNER_PASSWORD: ${CORE_DB_OWNER_PASSWORD:?Add CORE_DB_OWNER_PASSWORD to deploy/local/.env}
       CORE_DB_APP_PASSWORD: ${CORE_DB_APP_PASSWORD:?Add CORE_DB_APP_PASSWORD to deploy/local/.env}
+      AGENTS_DB_PASSWORD: ${AGENTS_DB_PASSWORD:?Add AGENTS_DB_PASSWORD to deploy/local/.env}
     ports:
       - "5432:5432"
     volumes:
@@ -129,6 +130,41 @@ services:
       timeout: 3s
       retries: 5
 
+  agents:
+    # AI agents (ADR 0004, 0005): a LangGraph supervisor with specialist agents, on the local Qwen model (Ollama on
+    # your Mac) or a cloud model when cloud AI is switched on. No published port: reached through the gateway
+    # (/agents/...). Business data only through the core API with the signed-in person's own token; its own
+    # database (agents) keeps conversations and the actions waiting for approval.
+    build: ../../services/agents
+    image: supplysense/agents:local
+    environment:
+      AGENTS_CORE_API_URL: http://core-api:8000
+      AGENTS_DATABASE_URL: postgresql://agents:${AGENTS_DB_PASSWORD:?Add AGENTS_DB_PASSWORD to deploy/local/.env}@postgres:5432/agents
+      AGENTS_OLLAMA_URL: http://host.docker.internal:11434   # Ollama running on your Mac
+      AGENTS_OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      # Cloud model: only used when the platform admin and the company owner switch cloud AI on.
+      AGENTS_CLOUD_PROVIDER: ${AGENTS_CLOUD_PROVIDER:-bedrock}   # bedrock | anthropic | openai
+      AGENTS_BEDROCK_REGION: ${AWS_REGION:-us-east-1}
+      AGENTS_BEDROCK_MODEL_ID: ${BEDROCK_MODEL_ID:-us.anthropic.claude-sonnet-4-5-20250929-v1:0}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      AGENTS_ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENTS_ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-5}
+      AGENTS_OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      AGENTS_OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5-mini}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # also works on Linux
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      core-api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
   gateway:
     # The web app's single front door: login, session cookie, forwarding to the core API (ADR 0001)
     build: ../../services/gateway
@@ -141,6 +177,7 @@ services:
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:?Add GATEWAY_CLIENT_SECRET to deploy/local/.env}
       GATEWAY_REDIS_URL: redis://redis:6379/0
       GATEWAY_CORE_API_URL: http://core-api:8000
+      GATEWAY_AGENTS_URL: http://agents:8000
       GATEWAY_WEB_URL: http://web:80
       GATEWAY_EXTRA_ORIGINS: http://localhost:5173   # Vite dev server (apps/web, npm run dev)
     ports:
@@ -155,6 +192,8 @@ services:
         condition: service_healthy
       core-api:
         condition: service_healthy
+      agents:
+        condition: service_started
       keycloak:
         condition: service_started
       web:

@@ -1,7 +1,7 @@
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 
 import type { Me } from "@/api";
-import { AssistantPanel } from "@/components/AssistantPanel";
+import { AgentsPanel } from "@/components/agents/AgentsPanel";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
 import { Logo } from "@/components/Logo";
 import { NAVIGATION, PLATFORM_NAVIGATION } from "@/components/navigation";
@@ -94,7 +94,7 @@ export function AppShell({ me }: { me: Me }) {
           </nav>
           <div className="ml-auto flex items-center gap-2">
             {me.platform_admin && <Badge variant="secondary">Platform admin</Badge>}
-            {company && <AssistantPanel companyName={company.name} />}
+            {company && <AgentsPanel company={company} />}
           </div>
         </header>
         <div className="flex-1 p-4 md:p-8">

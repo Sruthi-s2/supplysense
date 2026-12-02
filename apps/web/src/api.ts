@@ -537,6 +537,58 @@ export const api = {
     request<Dispute>("POST", `${company(alias)}/disputes/${id}/${action}`, body),
 };
 
+// AI agents ---------------------------------------------------------------------
+// A supervisor and specialist agents answer through the gateway (/agents/...). When an agent wants to change
+// something, the run pauses with an approval; the agent only acts after the person approves.
+
+export type AgentStepKind = "delegate" | "tool" | "approval" | "action" | "report" | "answer";
+
+export interface AgentStep {
+  agent: string;
+  kind: AgentStepKind;
+  detail: string;
+  model?: string;
+}
+
+export interface AgentApproval {
+  id: string;
+  kind: string;
+  title: string;
+  summary: string;
+  agent: string;
+}
+
+export interface AgentRun {
+  thread_id: string;
+  status: "done" | "waiting";
+  answer: string | null;
+  approval: AgentApproval | null;
+  steps: AgentStep[];
+  sources: { title: string; source: string }[];
+  model: string;
+}
+
+export interface CompanyAiSettings {
+  platform_cloud_enabled: boolean;
+  cloud_opt_in: boolean;
+  use_cloud: boolean;
+  provider: string;
+  can_change: boolean;
+}
+
+export const agentsApi = {
+  ask: (alias: string, message: string, threadId?: string | null) =>
+    request<AgentRun>("POST", "/agents/runs", { company: alias, message, thread_id: threadId ?? null }),
+  decide: (alias: string, threadId: string, approved: boolean) =>
+    request<AgentRun>("POST", `/agents/runs/${threadId}/resume`, { company: alias, approved }),
+  companySettings: (alias: string) => getJson<CompanyAiSettings>(`${company(alias)}/ai-settings`),
+  setCompanyCloud: (alias: string, cloud_opt_in: boolean) =>
+    request<CompanyAiSettings>("PUT", `${company(alias)}/ai-settings`, { cloud_opt_in }),
+  platformSettings: () => getJson<{ cloud_enabled: boolean; provider: string }>("/api/platform/ai-settings"),
+  setPlatformCloud: (cloud_enabled: boolean) =>
+    request<{ cloud_enabled: boolean; provider: string }>("PUT", "/api/platform/ai-settings", { cloud_enabled }),
+};
+
 export function initials(name: string): string {
   return name
     .split(/\s+/)

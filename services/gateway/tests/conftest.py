@@ -24,6 +24,7 @@ SETTINGS = Settings(
     keycloak_internal_url="http://keycloak:8080/realms/supplysense",
     client_secret="test-secret",
     core_api_url="http://core-api:8000",
+    agents_url="http://agents:8000",
     web_url="http://web:80",
     extra_origins="http://localhost:5173",
 )
@@ -37,6 +38,7 @@ class FakeServers:
         self.token_requests: list[dict] = []
         self.api_requests: list[httpx2.Request] = []
         self.web_requests: list[httpx2.Request] = []
+        self.agents_requests: list[httpx2.Request] = []
         self.refresh_works = True
         self.access_lifetime = 300
 
@@ -63,6 +65,9 @@ class FakeServers:
             return httpx2.Response(200, text="<!doctype html><title>SupplySense</title>",
                                    headers={"content-type": "text/html", "content-security-policy": "default-src 'self'",
                                             "server": "nginx"})
+        if request.url.host == "agents":
+            self.agents_requests.append(request)
+            return httpx2.Response(200, json={"answer": "hello", "path": request.url.path})
         if request.url.host == "core-api":
             self.api_requests.append(request)
             return httpx2.Response(200, json={"path": request.url.path, "query": request.url.query.decode()})

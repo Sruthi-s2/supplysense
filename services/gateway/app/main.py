@@ -5,6 +5,7 @@
     /auth/session   is this browser signed in?
     /auth/logout    end the session here and in Keycloak
     /api/...        forwarded to the core API with the session's access token (refreshed when it expires)
+    /agents/...     forwarded to the AI agents the same way (they call the core API with that same token)
     /health         liveness check
     everything else the web app (React), fetched from the web container
 
@@ -116,9 +117,15 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
     async def forward(path: str, request: Request):
         body = await request.body()
         # Redis and the HTTP client are blocking, so the work runs in a worker thread, keeping the server responsive.
-        return await run_in_threadpool(forward_blocking, path, request, body)
+        return await run_in_threadpool(forward_blocking, settings.core_api_url, path, request, body, 30)
 
-    def forward_blocking(path: str, request: Request, body: bytes) -> Response:
+    @app.api_route("/agents/{path:path}", methods=["GET", "POST"])
+    async def forward_to_agents(path: str, request: Request):
+        body = await request.body()
+        # A local model can take a while to answer, so the timeout is longer than for the core API.
+        return await run_in_threadpool(forward_blocking, settings.agents_url, path, request, body, 180)
+
+    def forward_blocking(base_url: str, path: str, request: Request, body: bytes, timeout: int) -> Response:
         if request.method not in SAFE_METHODS and not origin_allowed(request):
             return JSONResponse({"detail": "Request not from SupplySense"}, status_code=403)
         sid = session_id(request)
@@ -138,14 +145,14 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
         try:
             upstream = http.request(
                 request.method,
-                f"{settings.core_api_url}/{path}",
+                f"{base_url}/{path}",
                 params=list(request.query_params.multi_items()),
                 content=body,
                 headers=headers,
-                timeout=30,
+                timeout=timeout,
             )
         except httpx2.HTTPError:
-            return JSONResponse({"detail": "Core API not reachable"}, status_code=502)
+            return JSONResponse({"detail": "Service not reachable"}, status_code=502)
         return Response(
             content=upstream.content,
             status_code=upstream.status_code,
@@ -153,7 +160,7 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
         )
 
     # The web app ----------------------------------------------------------
-    # Registered last, so /auth, /api and /health are matched first. One address for the browser
+    # Registered last, so /auth, /api, /agents and /health are matched first. One address for the browser
     # (localhost:8000) means the session cookie and the pages always share the same origin.
     @app.get("/{path:path}")
     def web_app(path: str, request: Request):
