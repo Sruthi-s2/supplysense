@@ -27,6 +27,16 @@ export const AGENT_STYLES: Record<string, AgentStyle> = {
 
 export const SPECIALISTS = ["collections", "payables", "procurement", "sales"];
 
+// Which specialists a person works with, by role. Owners, admins and viewers get the whole team.
+const AGENT_ROLES: Record<string, string[]> = {
+  collections: ["ar"], payables: ["ap"], procurement: ["buyer"], sales: ["sales"],
+};
+
+export function agentsForRoles(roles: string[]): string[] {
+  if (roles.some((role) => ["owner", "admin", "viewer"].includes(role))) return SPECIALISTS;
+  return SPECIALISTS.filter((agent) => AGENT_ROLES[agent]!.some((role) => roles.includes(role)));
+}
+
 export function agentStyle(agent: string): AgentStyle {
   return AGENT_STYLES[agent] ?? AGENT_STYLES.supervisor!;
 }
@@ -49,13 +59,14 @@ export interface AgentRoutine {
 
 // The four specialists as a row of cards, for the home page and Agent Studio. Each card opens a chat with that agent
 // and shows its daily routine (workflow) when there is one.
-export function AgentTeam({ counts, routines }: {
+export function AgentTeam({ counts, routines, agents = SPECIALISTS }: {
   counts?: Record<string, string | undefined>;
   routines?: Record<string, AgentRoutine | undefined>;
+  agents?: string[];
 }) {
   return (
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {SPECIALISTS.map((agent) => {
+      {agents.map((agent) => {
         const style = agentStyle(agent);
         const routine = routines?.[agent];
         return (

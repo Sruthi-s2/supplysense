@@ -99,6 +99,7 @@ function scrollToDemo() {
 export function LandingPage() {
   const [demo, setDemo] = useState<DemoAccount>({ available: false });
   const [showDemo, setShowDemo] = useState(false);
+  const [showSignIn, setShowSignIn] = useState(false);
 
   useEffect(() => {
     publicApi.demoAccount().then(setDemo).catch(() => setDemo({ available: false }));
@@ -116,7 +117,7 @@ export function LandingPage() {
             <a href="#get-started" className="hover:text-foreground">Getting started</a>
           </nav>
           <div className="ml-auto flex items-center gap-2">
-            <Button variant="ghost" onClick={() => signIn("/")}>Sign in</Button>
+            <Button variant="ghost" onClick={() => setShowSignIn(true)}>Sign in</Button>
             <Button onClick={scrollToDemo}>Request a demo</Button>
           </div>
         </div>
@@ -311,11 +312,13 @@ export function LandingPage() {
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted-foreground">
           <Logo />
           <p>Procure-to-pay and order-to-cash for small and mid-size businesses.</p>
-          <Button variant="link" className="px-0" onClick={() => signIn("/")}>Sign in</Button>
+          <Button variant="link" className="px-0" onClick={() => setShowSignIn(true)}>Sign in</Button>
         </div>
       </footer>
 
       <LiveDemoDialog account={demo} open={showDemo} onOpenChange={setShowDemo} />
+      <SignInDialog open={showSignIn} onOpenChange={setShowSignIn}
+                    onRequestDemo={() => { setShowSignIn(false); scrollToDemo(); }} />
     </div>
   );
 }
@@ -525,6 +528,49 @@ function Field({ id, label, className, children }: { id: string; label: string; 
       <Label htmlFor={id}>{label}</Label>
       {children}
     </div>
+  );
+}
+
+// "Sign in" first says who it is for: the people of a company that uses SupplySense. Businesses that are not on
+// SupplySense yet are pointed to "Request a demo"; the SupplySense team has a quiet link of its own.
+function SignInDialog({ open, onOpenChange, onRequestDemo }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onRequestDemo: () => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Sign in to SupplySense</DialogTitle>
+          <DialogDescription>Choose where you work.</DialogDescription>
+        </DialogHeader>
+        <button type="button" onClick={() => signIn("/")}
+                className="group flex w-full items-center gap-4 rounded-xl border-2 border-primary/30 bg-primary/5 p-4 text-left transition hover:border-primary hover:bg-primary/10">
+          <span className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <Building2 className="size-5" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">Company workspace</span>
+            <span className="block text-sm text-muted-foreground">
+              For owners, buyers, finance and sales teams at businesses using SupplySense.
+            </span>
+          </span>
+          <ArrowRight className="size-4 shrink-0 text-primary transition group-hover:translate-x-0.5" aria-hidden="true" />
+        </button>
+        <div className="rounded-xl border border-dashed p-4 text-sm">
+          <p className="font-medium">Your business is not on SupplySense yet?</p>
+          <p className="text-muted-foreground">Accounts are created when we onboard your company.</p>
+          <Button variant="link" className="h-auto px-0" onClick={onRequestDemo}>Request a demo</Button>
+        </div>
+        <p className="text-center text-xs text-muted-foreground">
+          SupplySense team?{" "}
+          <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => signIn("/")}>
+            Staff sign-in
+          </button>
+        </p>
+      </DialogContent>
+    </Dialog>
   );
 }
 

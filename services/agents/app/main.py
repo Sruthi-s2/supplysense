@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import os
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -232,6 +233,17 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
     @app.get("/health")
     def health():
         return {"status": "ok", "service": "agents"}
+
+    @app.get("/model-info")
+    def model_info():
+        """Which models are configured (for the platform admin's AI settings). Never returns a key, only whether one is set."""
+        provider = settings.cloud_provider
+        model = {"bedrock": settings.bedrock_model_id, "anthropic": settings.anthropic_model,
+                 "openai": settings.openai_model}[provider]
+        key_set = {"bedrock": bool(os.environ.get("AWS_ACCESS_KEY_ID") or os.environ.get("AWS_PROFILE")),
+                   "anthropic": bool(settings.anthropic_api_key), "openai": bool(settings.openai_api_key)}[provider]
+        return {"local": {"name": LOCAL_NAME, "model": settings.ollama_model},
+                "cloud": {"provider": provider, "name": CLOUD_NAMES[provider], "model": model, "key_set": key_set}}
 
     @app.post("/runs")
     def start(data: RunIn, authorization: str | None = Header(default=None)):

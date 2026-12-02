@@ -48,6 +48,17 @@ describe("Landing page", () => {
     expect(screen.queryByRole("button", { name: /live demo/i })).not.toBeInTheDocument(); // not set up
   });
 
+  it("Sign in asks where you work and points newcomers to a demo", async () => {
+    mockServer({ "/auth/demo-account": { available: false } });
+    const user = userEvent.setup();
+    render(<LandingPage />);
+    await user.click(screen.getAllByRole("button", { name: "Sign in" })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: /company workspace/i })).toBeInTheDocument();
+    expect(within(dialog).getByText(/not on SupplySense yet/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Staff sign-in" })).toBeInTheDocument();
+  });
+
   it("sends a demo request and thanks the visitor", async () => {
     const calls = mockServer({ "/auth/demo-account": { available: false }, "POST /public/demo-requests": { received: true } });
     const user = userEvent.setup();

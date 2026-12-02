@@ -10,7 +10,7 @@ import {
   type Company,
   type CompanyAiSettings,
 } from "@/api";
-import { AgentAvatar, agentStyle, SPECIALISTS } from "@/components/agents/agentStyle";
+import { AgentAvatar, agentsForRoles, agentStyle } from "@/components/agents/agentStyle";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -179,7 +179,7 @@ export function AgentsPanel({ company }: { company: Company }) {
               : `A supervisor hands your question to the right specialist agents. They use ${company.name}'s data with your permissions, and only make changes you approve.`}
           </SheetDescription>
           <div className="flex flex-wrap gap-1.5" role="group" aria-label="Who to ask">
-            {[null, ...SPECIALISTS].map((choice) => (
+            {[null, ...agentsForRoles(company.roles)].map((choice) => (
               <button
                 key={choice ?? "all"}
                 type="button"

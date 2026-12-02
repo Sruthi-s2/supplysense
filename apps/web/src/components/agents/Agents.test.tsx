@@ -1,9 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentsPanel } from "@/components/agents/AgentsPanel";
-import { AgentTeam } from "@/components/agents/agentStyle";
+import { agentsForRoles, AgentTeam } from "@/components/agents/agentStyle";
 import { NoCompany } from "@/components/NoCompany";
 
 const COMPANY = { alias: "ember", name: "Ember Roasters", roles: ["owner" as const] };
@@ -112,9 +113,17 @@ describe("Platform cloud AI switch", () => {
   it("lets the platform admin offer the cloud model", async () => {
     const calls = mockServer();
     const user = userEvent.setup();
-    render(<NoCompany me={{ user: { id: "u", username: "admin", email: null, name: null }, platform_admin: true, companies: [] }} />);
+    render(<MemoryRouter><NoCompany me={{ user: { id: "u", username: "admin", email: null, name: null }, platform_admin: true, companies: [] }} /></MemoryRouter>);
     await user.click(await screen.findByRole("checkbox"));
     expect(calls.find((c) => c.method === "PUT")).toEqual({ method: "PUT", path: "/api/platform/ai-settings", body: { cloud_enabled: true } });
+  });
+});
+
+describe("Agents by role", () => {
+  it("offers each person only the specialists their roles work with", () => {
+    expect(agentsForRoles(["ap"])).toEqual(["payables"]);
+    expect(agentsForRoles(["ar", "sales"])).toEqual(["collections", "sales"]);
+    expect(agentsForRoles(["viewer"])).toEqual(["collections", "payables", "procurement", "sales"]);
   });
 });
 

@@ -570,6 +570,11 @@ export interface PlatformCompany {
   created_at: string;
 }
 
+export interface ModelInfo {
+  local: { name: string; model: string };
+  cloud: { provider: "bedrock" | "anthropic" | "openai"; name: string; model: string; key_set: boolean };
+}
+
 export type DemoRequestStatus = "new" | "contacted" | "onboarded" | "declined";
 
 export interface DemoRequest {
@@ -745,6 +750,7 @@ export const agentsApi = {
   companySettings: (alias: string) => getJson<CompanyAiSettings>(`${company(alias)}/ai-settings`),
   setCompanyCloud: (alias: string, cloud_opt_in: boolean) =>
     request<CompanyAiSettings>("PUT", `${company(alias)}/ai-settings`, { cloud_opt_in }),
+  modelInfo: () => getJson<ModelInfo>("/agents/model-info"),
   platformSettings: () => getJson<{ cloud_enabled: boolean; provider: string }>("/api/platform/ai-settings"),
   setPlatformCloud: (cloud_enabled: boolean) =>
     request<{ cloud_enabled: boolean; provider: string }>("PUT", "/api/platform/ai-settings", { cloud_enabled }),

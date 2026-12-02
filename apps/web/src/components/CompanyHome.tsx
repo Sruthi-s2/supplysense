@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { agentsApi, ApiError, ROLE_LABELS, api, rememberCompany, type Company, type Me, type Role } from "@/api";
-import { AgentTeam } from "@/components/agents/agentStyle";
+import { agentsForRoles, AgentTeam } from "@/components/agents/agentStyle";
 import { formatMoney } from "@/components/purchasing/format";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -166,7 +166,7 @@ export function CompanyHome({ me }: { me: Me }) {
             <p className="text-sm text-muted-foreground">Specialist agents that work on {company.name}'s data and ask before they change anything.</p>
           </div>
         </div>
-        <AgentTeam counts={{
+        <AgentTeam agents={agentsForRoles(company.roles)} counts={{
           collections: numbers.overdueInvoices !== undefined ? `${numbers.overdueInvoices} overdue invoice${numbers.overdueInvoices === 1 ? "" : "s"} to chase` : undefined,
           payables: numbers.exceptions !== undefined ? `${numbers.exceptions} invoice${numbers.exceptions === 1 ? "" : "s"} in exception` : undefined,
         }} />

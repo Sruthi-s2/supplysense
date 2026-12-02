@@ -107,3 +107,10 @@ def test_is_due_rules():
     now = datetime(2026, 12, 2, 8, 30)
     assert is_due("08:00", None, now) and is_due("08:30", date(2026, 12, 1), now)
     assert not is_due("08:31", None, now) and not is_due("08:00", date(2026, 12, 2), now)
+
+
+def test_model_info_names_the_models_but_never_the_key(client):
+    info = client.get("/model-info").json()
+    assert info["local"]["model"] and info["cloud"]["provider"] in ("bedrock", "anthropic", "openai")
+    assert set(info["cloud"]) == {"provider", "name", "model", "key_set"}
+    assert "sk-" not in str(info)
