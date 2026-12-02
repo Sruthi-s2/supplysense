@@ -15,10 +15,10 @@ class FakeKeycloak:
     def __init__(self):
         self.invited, self.users, self.fail = [], {}, False
 
-    def invite(self, organization_alias, email, first_name, last_name):
+    def invite(self, organization_id, email, first_name, last_name):
         if self.fail:
             raise InviteFailed("Keycloak not reachable")
-        self.invited.append((organization_alias, email, first_name, last_name))
+        self.invited.append((organization_id, email, first_name, last_name))
         new = email not in self.users
         self.users.setdefault(email, str(uuid.uuid4()))
         return self.users[email], new
@@ -38,7 +38,8 @@ def test_owner_invites_a_new_person(client, setup, keycloak):
     body = ok(client.post(url, json={"name": "Sam Lee", "email": "Sam.Lee@Example.com", "roles": ["ap", "buyer"]},
                           headers=priya), 201)
     assert body["email_sent"] is True
-    assert keycloak.invited == [(setup["alias_ember"], "sam.lee@example.com", "Sam", "Lee")]
+    assert [i[1:] for i in keycloak.invited] == [("sam.lee@example.com", "Sam", "Lee")]
+    assert keycloak.invited[0][0]  # the company's stored Keycloak organization id
     sam = next(m for m in body["team"]["members"] if m["email"] == "sam.lee@example.com")
     assert (sam["name"], sam["roles"]) == ("Sam Lee", ["ap", "buyer"])
 

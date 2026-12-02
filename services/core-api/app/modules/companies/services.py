@@ -212,7 +212,9 @@ def invite(company: CompanyContext, data: InviteIn, keycloak: KeycloakAdmin | No
     email = data.email.strip().lower()
     first, _, last = data.name.strip().partition(" ")
     try:
-        user_id, email_sent = keycloak.invite(company.alias, email, first, last or first)
+        organization_id = company.connection.execute(
+            select(Company.keycloak_org_id).where(Company.id == company.company_id)).scalar()
+        user_id, email_sent = keycloak.invite(organization_id, email, first, last or first)
     except InviteFailed as error:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Could not create the sign-in: {error}")
     user_id = uuid.UUID(user_id)

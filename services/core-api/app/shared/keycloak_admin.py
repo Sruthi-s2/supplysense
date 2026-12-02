@@ -2,7 +2,7 @@
 
 Keycloak keeps everyone's username and password. To invite a brand-new employee the API:
     1. finds or creates their Keycloak user (username = email, no password yet),
-    2. adds them to the company's Keycloak organization (so their token names the company),
+    2. adds them to the company's Keycloak organization (its id is stored with the company), so their token names it,
     3. asks Keycloak to email them a link to choose a password.
 The roles themselves are kept in our database (companies.memberships), as for everyone else.
 
@@ -68,8 +68,8 @@ class KeycloakAdmin:
         body = json.dumps(payload).encode() if payload is not None else None
         return self._send(url, method, body, {"Content-Type": "application/json"}, token)
 
-    def invite(self, organization_alias: str, email: str, first_name: str, last_name: str) -> tuple[str, bool]:
-        """Returns (Keycloak user id, True if a new sign-in was created and an email sent)."""
+    def invite(self, organization_id: str, email: str, first_name: str, last_name: str) -> tuple[str, bool]:
+        """Returns (Keycloak user id, True if a "choose your password" email was sent)."""
         token = self._token()
         _, data = self._admin(token, "GET", "/users", params={"email": email, "exact": "true"})
         found = json.loads(data or b"[]")
@@ -81,19 +81,17 @@ class KeycloakAdmin:
             user_id = response.headers["Location"].rsplit("/", 1)[1]
         else:
             user_id = found[0]["id"]
-        _, data = self._admin(token, "GET", "/organizations", params={"search": organization_alias, "exact": "true"})
-        organization = next((o for o in json.loads(data or b"[]") if o.get("alias") == organization_alias), None)
-        if organization is None:
-            raise InviteFailed(f"No Keycloak organization {organization_alias}")
-        # This endpoint takes the plain user id (a JSON string) as its body.
-        self._send(f"{self.base_url}/admin/realms/{self.realm}/organizations/{organization['id']}/members", "POST",
+        # New, or invited before but never chose a password (e.g. an earlier invite failed half-way): send the link.
+        needs_password = created or "UPDATE_PASSWORD" in (found[0].get("requiredActions") or [] if found else [])
+        # The company's own Keycloak organization id (stored with the company); the body is the plain user id.
+        self._send(f"{self.base_url}/admin/realms/{self.realm}/organizations/{organization_id}/members", "POST",
                    json.dumps(user_id).encode(), {"Content-Type": "application/json"}, token)
-        if created:
+        if needs_password:
             # After choosing a password Keycloak shows "your account has been updated"; the person then signs in at
             # the app as usual (a return link would have to be on the web client's list of allowed addresses).
             self._admin(token, "PUT", f"/users/{user_id}/execute-actions-email", ["UPDATE_PASSWORD"],
                         params={"lifespan": INVITE_LINK_SECONDS})
-        return user_id, created
+        return user_id, needs_password
 
 
 @lru_cache
