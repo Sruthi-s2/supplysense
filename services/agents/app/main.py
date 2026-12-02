@@ -11,6 +11,10 @@ Agent Studio (web page):
     PUT  /studio/workflows/{key}?company=   {"enabled", "run_at"}  (owner or admin)
     POST /studio/workflows/{key}/run?company=   run it now (owner or admin)
 
+Document agent:
+    POST /documents/read            {"company", "filename", "content_type", "data_base64"}  (AP, owner or admin)
+                                    -> a filled-in supplier-invoice draft for the person to check and save
+
 People reach it through the gateway (/agents/...), which adds their access token; company data is only read and
 changed through the core API with that token. Scheduled workflows run with nobody signed in: the core API gives
 them a read-only identity, so any change they propose waits in the inbox for a person to approve and make it.
@@ -18,6 +22,8 @@ them a read-only identity, so any change they propose waits in the inbox for a p
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import threading
 import time
@@ -36,7 +42,10 @@ from pydantic import BaseModel, Field
 from app import graph as orchestration
 from app.config import Settings, settings as default_settings
 from app.core_api import CoreApi, CoreApiError
-from app.models import CLOUD_NAMES, LOCAL_NAME, Backend, ModelUnavailable, Models, cloud_model, local_model, text_of
+from app.documents import DocumentError, read_invoice, read_with_anthropic, read_with_bedrock
+from app.models import (CLOUD_NAMES, LOCAL_NAME, Backend, ModelUnavailable, Models, bedrock_client, cloud_model,
+                        local_model, text_of)
+from app.metrics import AGENT_RUN_SECONDS, AGENT_RUNS, AGENT_STEPS, DOCUMENTS, instrument
 from app.rag import HelpIndex
 from app.store import AGENT_USER, Store
 from app.tools import Toolbox
@@ -70,6 +79,13 @@ class ResumeIn(BaseModel):
     approved: bool
 
 
+class DocumentIn(BaseModel):
+    company: str = Field(min_length=1, max_length=100)
+    filename: str = Field(default="invoice", max_length=200)
+    content_type: str = Field(max_length=100)
+    data_base64: str = Field(max_length=7_000_000)  # about 5 MB of file
+
+
 class WorkflowIn(BaseModel):
     enabled: bool
     run_at: str = Field(min_length=5, max_length=5, description="HH:MM")
@@ -88,7 +104,8 @@ def postgres_checkpointer(url: str):
 
 
 def create_app(settings: Settings, http: httpx2.Client, store: Store | None = None, checkpointer=None,
-               local: Callable | None = None, cloud: Callable | None = None) -> FastAPI:
+               local: Callable | None = None, cloud: Callable | None = None,
+               document_reader: Callable | None = None) -> FastAPI:
     help_index = HelpIndex()
     if checkpointer is None:
         checkpointer = postgres_checkpointer(settings.database_url) if settings.database_url else InMemorySaver()
@@ -127,13 +144,15 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
 
     reader = orchestration.build(None, None, "", [], checkpointer)  # only for reading saved runs
 
-    def execute(graph, models: Models, toolbox: Toolbox, run_id: str, payload, company: str, who: str) -> dict:
+    def execute(graph, models: Models, toolbox: Toolbox, run_id: str, payload, company: str, who: str,
+                kind: str = "chat") -> dict:
         config = {"configurable": {"thread_id": run_id}, "recursion_limit": 60}
         before = len(graph.get_state(config).values.get("steps", []))
         started = time.monotonic()
         try:
             result = graph.invoke(payload, config)
         except ModelUnavailable as error:
+            AGENT_RUNS.labels(kind, "model_unavailable", models.used).inc()
             log.warning("model unavailable company=%s: %s", company, error)
             detail = "The AI model is not available right now"
             detail += f" ({error})" if "ollama pull" in str(error) else " (is Ollama running?)"
@@ -142,6 +161,10 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
         steps = result.get("steps", [])[before:]
         status = "waiting" if pending else "done"
         store.set_status(run_id, status)
+        AGENT_RUNS.labels(kind, status, models.used).inc()
+        AGENT_RUN_SECONDS.labels(kind).observe(time.monotonic() - started)
+        for step in steps:
+            AGENT_STEPS.labels(step["agent"], step["kind"]).inc()
         answer = None
         if not pending:
             last = result["messages"][-1]
@@ -164,7 +187,7 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
         run_id = store.new_run(company, AGENT_USER, workflow.name, kind="workflow", workflow=key)
         payload = {"messages": [HumanMessage(message_for(workflow))], "delegations": 0}
         try:
-            return execute(graph, models, toolbox, run_id, payload, company, "workflow:" + key)
+            return execute(graph, models, toolbox, run_id, payload, company, "workflow:" + key, kind="workflow")
         except HTTPException:
             store.set_status(run_id, "failed")
             raise
@@ -200,6 +223,7 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
         stop.set()
 
     app = FastAPI(title="SupplySense agents", docs_url=None, redoc_url=None, lifespan=lifespan)
+    instrument(app, "agents")
     app.state.tick = tick
 
     # Conversations ----------------------------------------------------------
@@ -234,8 +258,10 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
             raise HTTPException(409, "Nothing is waiting for approval")
         # The approving person's token: the action runs with their roles and limits.
         graph, models, toolbox = graph_for(api, ai, me["company"]["name"], me["company"]["roles"])
-        return execute(graph, models, toolbox, run_id, Command(resume={"approved": data.approved}), data.company,
-                       me["user"]["id"])
+        who = me["user"].get("name") or me["user"].get("username") or me["user"]["id"]
+        decision = {"approved": data.approved, "by": who}
+        return execute(graph, models, toolbox, run_id, Command(resume=decision), data.company, me["user"]["id"],
+                       kind="resume")
 
     # Agent Studio -----------------------------------------------------------
     @app.get("/studio/runs")
@@ -296,6 +322,43 @@ def create_app(settings: Settings, http: httpx2.Client, store: Store | None = No
             raise HTTPException(422, "Time must be HH:MM")
         store.save_workflow(company, key, data.enabled, data.run_at, me["user"]["id"])
         return list_workflows(company, authorization)
+
+    # Document agent ---------------------------------------------------------
+    def cloud_document_reader():
+        """(name, read(data, media_type)) for the configured cloud provider, or None (OpenAI: text path)."""
+        if document_reader is not None:
+            return (CLOUD_NAMES[settings.cloud_provider], document_reader)
+        if settings.cloud_provider == "bedrock":
+            client = bedrock_client(settings.bedrock_region)
+            return ("Amazon Bedrock", lambda data, kind: read_with_bedrock(client, settings.bedrock_model_id, data, kind))
+        if settings.cloud_provider == "anthropic" and settings.anthropic_api_key:
+            return ("Anthropic", lambda data, kind: read_with_anthropic(http, settings.anthropic_api_key,
+                                                                        settings.anthropic_model, data, kind))
+        return None
+
+    @app.post("/documents/read")
+    def read_document(data: DocumentIn, authorization: str | None = Header(default=None)):
+        api, me, ai = person(data.company, authorization)
+        if not {"ap", "owner", "admin"}.intersection(me["company"]["roles"]):
+            raise HTTPException(403, "Only AP, owners and admins enter supplier invoices")
+        try:
+            content = base64.b64decode(data.data_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(422, "The file could not be decoded")
+        started = time.monotonic()
+        try:
+            cloud_reader = cloud_document_reader() if ai["use_cloud"] else None
+            result = read_invoice(content, data.content_type, ai["use_cloud"], cloud_reader, models_for(ai), api)
+        except DocumentError as error:
+            raise HTTPException(422, str(error))
+        except ModelUnavailable as error:
+            log.warning("document reading failed company=%s: %s", data.company, error)
+            raise HTTPException(503, "The AI model is not available right now (is Ollama running?)")
+        DOCUMENTS.labels(result["model"], "yes" if result["purchase_order_id"] else "no").inc()
+        log.info("document company=%s by=%s model=%s lines=%d matched=%s seconds=%.1f", data.company,
+                 me["user"]["id"], result["model"], len(result["read"]["lines"]), bool(result["purchase_order_id"]),
+                 time.monotonic() - started)
+        return result
 
     @app.post("/studio/workflows/{key}/run")
     def run_now(key: str, company: str = Query(max_length=100), authorization: str | None = Header(default=None)):

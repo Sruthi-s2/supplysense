@@ -54,6 +54,12 @@ def cloud_model(settings: Settings) -> BaseChatModel:
                                temperature=0.1, max_tokens=1500)
 
 
+def bedrock_client(region: str):
+    import boto3  # only needed when a cloud model is switched on
+
+    return boto3.client("bedrock-runtime", region_name=region)
+
+
 CLOUD_NAMES = {"bedrock": "Amazon Bedrock", "anthropic": "Anthropic", "openai": "OpenAI"}
 LOCAL_NAME = "Local model (Qwen)"
 
@@ -91,6 +97,10 @@ class Models:
             except Exception as error:  # every provider raises its own error types
                 last_error = error
                 log.warning("model %s failed: %s", backend.name, error)
+                if backend is self.primary and self.fallback:
+                    from app.metrics import MODEL_FALLBACKS
+
+                    MODEL_FALLBACKS.inc()
         raise ModelUnavailable(_explain(last_error))
 
 

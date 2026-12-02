@@ -1,8 +1,11 @@
 """Response shapes of the companies module (what the API sends back)."""
 
 import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class UserOut(BaseModel):
@@ -53,3 +56,65 @@ class MyRolesInCompany(BaseModel):
 
     company: MyCompany
     user: UserOut
+
+
+# Team & roles (owners and admins) -------------------------------------------------------
+RoleName = Literal["owner", "admin", "ar", "ap", "buyer", "sales", "viewer"]
+
+
+class TeamMember(BaseModel):
+    user_id: uuid.UUID
+    name: str
+    email: str
+    roles: list[str]
+    is_you: bool
+
+
+class RoleLimit(BaseModel):
+    """A company's adjustable limit of one role, e.g. buyer / po_approval_limit."""
+
+    role: str
+    setting: str
+    label: str
+    unit: Literal["amount", "percent"]
+    value: Decimal
+    default: Decimal
+
+
+class TeamOut(BaseModel):
+    members: list[TeamMember]
+    limits: list[RoleLimit]
+    can_manage: bool
+
+
+class RolesIn(BaseModel):
+    roles: list[RoleName] = Field(max_length=7)  # empty = remove the person from the company
+
+
+class InviteIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    roles: list[RoleName] = Field(min_length=1, max_length=7)
+
+
+class InviteOut(BaseModel):
+    team: TeamOut
+    email_sent: bool  # False when the person already had a sign-in (they just see the company next time)
+
+
+class LimitIn(BaseModel):
+    value: Decimal = Field(ge=0, max_digits=14, decimal_places=2)
+
+
+# Platform: companies (platform admins) --------------------------------------------------
+class PlatformCompany(BaseModel):
+    alias: str
+    name: str
+    status: Literal["active", "suspended"]
+    members: int
+    cloud_ai_opt_in: bool
+    created_at: datetime
+
+
+class CompanyStatusIn(BaseModel):
+    status: Literal["active", "suspended"]

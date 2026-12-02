@@ -26,7 +26,8 @@ export function NoCompany({ me }: { me: Me }) {
             </CardDescription>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
-            Companies are onboarded with the seed scripts for now (scripts/dev).
+            See every company under Companies (suspend or reactivate one), and offer the cloud model under AI settings.
+            New companies are onboarded with the seed scripts (scripts/dev).
           </CardContent>
         </Card>
         <CloudAiCard />
@@ -48,7 +49,7 @@ export function NoCompany({ me }: { me: Me }) {
 
 // Level 1 of the cloud AI switch: the platform offers the cloud model (Anthropic, OpenAI or Bedrock, set in the agents service's settings). Level 2: each company's owner opts in.
 // Until both are on, every company's agents use the local model.
-function CloudAiCard() {
+export function CloudAiCard() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
 
   useEffect(() => {

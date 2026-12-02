@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     ml_service_url: str = ""
     ml_service_token: str = ""
 
+    # Inviting new people: the core API's Keycloak service account (client credentials) creates their sign-in and
+    # Keycloak emails them a link to choose a password. Empty secret = invitations are off.
+    keycloak_admin_url: str = "http://localhost:8080"
+    keycloak_realm: str = "supplysense"
+    keycloak_admin_client_id: str = "supplysense-core-api"
+    keycloak_admin_client_secret: str = ""
+    public_url: str = "http://localhost:8000"   # the web app, where people land after choosing a password
+
     # Shared secret of the AI agents service, for workflows that run with nobody signed in (ADR 0005).
     # With it the agents read one company's data as a read-only "agent" member; they can never change anything:
     # every change is approved and made later by a person with their own token. Empty = turned off.

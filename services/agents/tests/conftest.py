@@ -37,6 +37,11 @@ PRODUCTS = [{"id": "p-1", "sku": "ESP-1", "name": "Espresso beans 1kg", "unit": 
              "stock_on_hand": "50", "reorder_level": "5", "low_stock": False}]
 PARTNERS = [{"id": "s-1", "name": "Bean Brothers", "connection_status": "connected", "currency": "EUR"},
             {"id": "s-2", "name": "Bean Barn", "connection_status": "offline", "currency": "EUR"}]
+PURCHASE_ORDERS = [{"id": "po-7", "number": "PO-00007", "partner_id": "s-2", "supplier_name": "Bean Barn",
+                    "status": "partially_received", "currency": "EUR", "total": "300.00",
+                    "lines": [{"id": "pl-1", "description": "Espresso beans 1kg", "quantity": "10", "unit_price": "18"},
+                              {"id": "pl-2", "description": "Paper cups 12oz (box of 50)", "quantity": "4",
+                               "unit_price": "30"}]}]
 RECEIVABLES = {
     "as_of": "2026-12-01", "total_outstanding": "300.00", "overdue_outstanding": "200.00",
     "buckets": {"not_due": "100.00", "1_7": "0", "8_14": "200.00", "15_30": "0", "over_30": "0"},
@@ -53,6 +58,7 @@ RECEIVABLES = {
 class FakeCoreApi:
     def __init__(self):
         self.requests: list[httpx2.Request] = []
+        self.other_roles = ["ap", "ar"]
         self.ai = {"platform_cloud_enabled": False, "cloud_opt_in": False, "use_cloud": False,
                    "provider": "Local model (Qwen)", "can_change": False}
 
@@ -86,7 +92,7 @@ class FakeCoreApi:
             return ok({"number": "NEW-1", "status": "created"}, 201)
         if path == "/me":
             user = "u-1" if token == TOKEN else "u-2"
-            roles = ["owner"] if token == TOKEN else ["ap", "ar"]
+            roles = ["owner"] if token == TOKEN else self.other_roles
             return ok({"company": {"alias": "ember", "name": "Ember Roasters", "roles": roles},
                        "user": {"id": user, "username": user}})
         if path == "/ai-settings":
@@ -105,6 +111,13 @@ class FakeCoreApi:
             return ok(RECEIVABLES)
         if path == "/products":
             return ok([p for p in PRODUCTS if not q or q in p["sku"] or q in p["name"].upper()])
+        if path == "/purchase-orders":
+            return ok([{k: v for k, v in p.items() if k != "lines"} for p in PURCHASE_ORDERS
+                       if not q or q in p["number"] or q in p["supplier_name"].upper()])
+        if path.startswith("/purchase-orders/"):
+            return ok(PURCHASE_ORDERS[0])
+        if path.startswith("/partners/"):
+            return ok(next(p for p in PARTNERS if p["id"] == path.rsplit("/", 1)[1]))
         if path == "/partners":
             return ok([p for p in PARTNERS if not q or q in p["name"].upper()])
         return ok([])

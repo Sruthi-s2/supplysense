@@ -79,3 +79,14 @@ def test_agent_studio_reads_and_settings_are_forwarded(signed_in, servers):
     response = signed_in.put("/agents/studio/workflows/low-stock?company=ember-roasters",
                              json={"enabled": True, "run_at": "07:30"}, headers={"Origin": SETTINGS.public_url})
     assert response.status_code == 200 and servers.agents_requests[-1].method == "PUT"
+
+
+def test_metrics_use_route_patterns_not_urls(signed_in, servers):
+    signed_in.get("/api/companies/ember-roasters/purchase-orders")
+    text = signed_in.get("/metrics").text
+    assert 'route="/api/{path:path}",service="gateway"' in text
+    assert "ember-roasters" not in text  # no company names in the metrics
+
+
+def test_metrics_are_not_public_behind_a_load_balancer(client):
+    assert client.get("/metrics", headers={"X-Forwarded-For": "203.0.113.7"}).status_code == 404

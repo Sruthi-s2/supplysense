@@ -1,9 +1,9 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileUp, Loader2, Sparkles } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
-import { ApiError, api, type PurchaseOrder, type PurchaseOrderSummary } from "@/api";
+import { agentsApi, ApiError, api, type DocumentRead, type PurchaseOrder, type PurchaseOrderSummary } from "@/api";
 import { AP_ROLES } from "@/components/payables/format";
 import { formatMoney, formatQuantity } from "@/components/purchasing/format";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,8 @@ export function SupplierInvoiceForm() {
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [read, setRead] = useState<DocumentRead | null>(null);
 
   useEffect(() => {
     if (company.kind !== "ready") return;
@@ -49,19 +51,48 @@ export function SupplierInvoiceForm() {
     })();
   }, [alias, company.kind]);
 
-  async function choose(id: string) {
+  async function choose(id: string, fromDocument?: DocumentRead) {
     setPoId(id);
     setError(null);
     try {
       const order = await api.purchaseOrder(alias, id);
       setPo(order);
-      // Start from what was ordered at the agreed price; change it to what the bill says.
-      setLines(order.lines.map((line) => ({
-        purchase_order_line_id: line.id, include: true,
-        quantity: String(Number(line.quantity)), unit_price: String(Number(line.unit_price)),
-      })));
+      // Start from what was ordered at the agreed price (or what the Document agent read); change it to the bill.
+      const found = new Map((fromDocument?.lines ?? []).map((l) => [l.purchase_order_line_id, l]));
+      setLines(order.lines.map((line) => {
+        const fromBill = found.get(line.id);
+        return {
+          purchase_order_line_id: line.id, include: fromDocument ? Boolean(fromBill) : true,
+          quantity: String(Number(fromBill?.quantity ?? line.quantity)),
+          unit_price: String(Number(fromBill?.unit_price ?? line.unit_price)),
+        };
+      }));
     } catch (failure) {
       toast.error(failure instanceof ApiError ? failure.message : "Could not load the purchase order.");
+    }
+  }
+
+  // The Document agent reads the file and fills in the form; nothing is saved until the person clicks Save.
+  async function readFile(file: File) {
+    setReading(true);
+    setError(null);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const result = await agentsApi.readDocument(alias, file.name, file.type || "application/pdf", btoa(binary));
+      setRead(result);
+      if (result.read.supplier_invoice_number) setNumber(result.read.supplier_invoice_number);
+      if (result.read.invoice_date) setInvoiceDate(result.read.invoice_date);
+      if (result.read.due_date) setDueDate(result.read.due_date);
+      setNotes(`Read by the Document agent from ${file.name}.`);
+      if (result.purchase_order_id && (orders ?? []).some((o) => o.id === result.purchase_order_id)) {
+        await choose(result.purchase_order_id, result);
+      }
+    } catch (failure) {
+      toast.error(failure instanceof ApiError ? failure.message : "Could not read the file.");
+    } finally {
+      setReading(false);
     }
   }
 
@@ -114,6 +145,36 @@ export function SupplierInvoiceForm() {
         <h1 className="text-3xl font-semibold tracking-tight">Enter a supplier invoice</h1>
         <p className="text-muted-foreground">For bills from suppliers that are not connected. It is matched as soon as you save it.</p>
       </div>
+
+      <Card className="border-primary/40 bg-primary/5">
+        <CardContent className="flex flex-wrap items-center gap-3">
+          <Sparkles className="size-5 text-primary" aria-hidden="true" />
+          <p className="flex-1 text-sm">
+            <span className="font-medium">Document agent:</span> upload the bill (PDF or photo) and it fills in this form.
+            Check everything before saving.
+          </p>
+          <Button type="button" variant="outline" disabled={reading} asChild>
+            <label className="cursor-pointer">
+              {reading ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileUp aria-hidden="true" />}
+              {reading ? "Reading…" : "Read from a file"}
+              <input type="file" className="sr-only" aria-label="Invoice file" accept="application/pdf,image/png,image/jpeg,image/webp"
+                     disabled={reading} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void readFile(f); }} />
+            </label>
+          </Button>
+          {read && (
+            <div className="w-full space-y-1 border-t pt-3 text-sm" role="status">
+              <p>
+                Read by {read.model}{read.read.supplier_name ? ` · ${read.read.supplier_name}` : ""}
+                {read.purchase_order_number ? ` · matched to ${read.purchase_order_number}` : ""}
+                {read.read.total ? ` · total on the bill ${formatMoney(read.read.total, read.read.currency ?? "USD")}` : ""}
+              </p>
+              {[...read.warnings, ...read.unmatched.map((u) => `Not on the purchase order: ${u}`)].map((w) => (
+                <p key={w} className="text-amber-700 dark:text-amber-400">⚠ {w}</p>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>The bill</CardTitle></CardHeader>

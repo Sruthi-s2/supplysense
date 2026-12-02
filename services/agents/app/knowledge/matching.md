@@ -8,3 +8,10 @@ more than arrived), price too high, not on PO. An invoice with any exception has
 person: record the missing delivery (it is matched again by itself), raise a dispute, or reject it. Approving pays
 only the payable amount, never more than was received. Approvals above the AP payment limit (ap /
 payment_approval_limit, default 1,000) need an owner or admin. The "Matching" page lists the exceptions.
+
+# Reading a bill with the Document agent
+
+On "Enter a supplier invoice", "Read from a file" lets the Document agent read a supplier's bill (PDF or photo). It
+fills in their invoice number, dates and the lines, and picks the purchase order and its lines. Reading photos and
+scans needs the cloud model; the local model reads PDFs that contain text. Warnings show what the agent was unsure
+about and lines that are not on the purchase order. Nothing is saved until you check the form and click Save.

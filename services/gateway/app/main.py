@@ -24,6 +24,7 @@ from redis import Redis
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings, settings as default_settings
+from app.metrics import instrument
 from app.oidc import Keycloak, LoginFailed, new_pkce_pair
 from app.sessions import SessionStore
 
@@ -39,6 +40,7 @@ WEB_RESPONSE_HEADERS = {
 
 def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: Keycloak | None = None) -> FastAPI:
     app = FastAPI(title="SupplySense gateway", docs_url=None, redoc_url=None)
+    instrument(app, "gateway", internal_only=True)
     sessions = SessionStore(redis, settings.session_idle_seconds, settings.session_max_seconds)
     keycloak = keycloak or Keycloak(settings, http)
 

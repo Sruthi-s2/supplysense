@@ -10,6 +10,7 @@ import {
   type Company,
   type CompanyAiSettings,
 } from "@/api";
+import { agentStyle } from "@/components/agents/agentStyle";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -269,19 +270,28 @@ function ApprovalCard({ run, decision, onDecide }: {
 
 export function StepsTrace({ steps }: { steps: AgentStep[] }) {
   return (
-    <details className="rounded-lg bg-muted/40 px-3 py-2 text-xs">
+    <details className="group rounded-lg bg-muted/40 px-3 py-2 text-xs">
       <summary className="cursor-pointer text-muted-foreground">How the agents worked ({steps.length} steps)</summary>
-      <ol className="mt-2 space-y-1">
-        {steps.map((step, i) => (
-          <li key={i} className="flex gap-2">
-            <span className="shrink-0 font-medium">{AGENT_NAMES[step.agent] ?? step.agent}</span>
-            <span className="text-muted-foreground">{step.detail}</span>
-          </li>
-        ))}
+      <ol className="relative mt-3 space-y-3 border-l border-border pl-4">
+        {steps.map((step, i) => {
+          const style = agentStyle(step.agent);
+          return (
+            <li key={i} className="relative">
+              <span className={`absolute -left-[21px] top-1 size-2.5 rounded-full ring-4 ring-background ${style.dot}`} aria-hidden="true" />
+              <span className="font-medium">{AGENT_NAMES[step.agent] ?? step.agent}</span>
+              <span className="ml-1.5 rounded bg-background px-1 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{STEP_LABELS[step.kind] ?? step.kind}</span>
+              <p className="mt-0.5 text-muted-foreground">{step.detail}</p>
+            </li>
+          );
+        })}
       </ol>
     </details>
   );
 }
+
+const STEP_LABELS: Record<string, string> = {
+  delegate: "handed over", tool: "looked up", approval: "decision", action: "did", report: "reported", answer: "answered",
+};
 
 function ModelSettings({ settings, companyName, onChange }: {
   settings: CompanyAiSettings;

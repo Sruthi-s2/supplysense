@@ -14,6 +14,8 @@ Starts the shared infrastructure and the SupplySense services on a developer mac
 | core-api | SupplySense core API (all business modules) | http://localhost:8001 (docs at `/docs`) |
 | ml-service | Internal ML models (payment-delay risk); only the core API reaches it | - |
 | agents | AI agents (LangGraph supervisor + specialists); reached through the gateway at `/agents/...` | - |
+| prometheus | Collects metrics from every service's `/metrics` | http://localhost:9090 |
+| grafana | The "SupplySense · Operations & AI agents" dashboard (user `admin`, `GRAFANA_ADMIN_PASSWORD`) | http://localhost:3000 |
 
 ## First run
 
@@ -49,6 +51,14 @@ A cloud model is used only after the platform admin offers it and the company ow
 `AGENTS_CLOUD_PROVIDER` (`bedrock`, `anthropic` or `openai`) and fill in what it needs: for Bedrock,
 `BEDROCK_MODEL_ID` and an access key (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) of an IAM user with Bedrock
 access. If the cloud model fails, the agents fall back to the local model.
+
+## Observability
+
+Every service counts its requests, failures and response times per endpoint (`/metrics`, Prometheus format); the
+agents also count runs, steps, approvals, actions, documents read and cloud→local fallbacks. Prometheus collects
+them every 15 seconds; Grafana shows the **SupplySense · Operations & AI agents** dashboard (folder SupplySense). Logs: each service
+writes one line per request, and the agents one audit line per run (who, model, steps; never the question):
+`docker compose logs -f agents`. Metrics use endpoint patterns, never real URLs, so no company names leak into them.
 
 ## Everyday commands
 

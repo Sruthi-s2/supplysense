@@ -537,6 +537,52 @@ export const api = {
     request<Dispute>("POST", `${company(alias)}/disputes/${id}/${action}`, body),
 };
 
+// Team & roles, and the platform admin's companies ------------------------------
+export interface TeamMember {
+  user_id: string;
+  name: string;
+  email: string;
+  roles: Role[];
+  is_you: boolean;
+}
+
+export interface RoleLimit {
+  role: Role;
+  setting: string;
+  label: string;
+  unit: "amount" | "percent";
+  value: string;
+  default: string;
+}
+
+export interface Team {
+  members: TeamMember[];
+  limits: RoleLimit[];
+  can_manage: boolean;
+}
+
+export interface PlatformCompany {
+  alias: string;
+  name: string;
+  status: "active" | "suspended";
+  members: number;
+  cloud_ai_opt_in: boolean;
+  created_at: string;
+}
+
+export const teamApi = {
+  team: (alias: string) => getJson<Team>(`${company(alias)}/team`),
+  setRoles: (alias: string, userId: string, roles: Role[]) =>
+    request<Team>("PUT", `${company(alias)}/team/${userId}/roles`, { roles }),
+  invite: (alias: string, name: string, email: string, roles: Role[]) =>
+    request<{ team: Team; email_sent: boolean }>("POST", `${company(alias)}/team/invite`, { name, email, roles }),
+  setLimit: (alias: string, role: string, setting: string, value: string) =>
+    request<Team>("PUT", `${company(alias)}/role-settings/${role}/${setting}`, { value }),
+  companies: () => getJson<PlatformCompany[]>("/api/platform/companies"),
+  setCompanyStatus: (alias: string, status: "active" | "suspended") =>
+    request<PlatformCompany[]>("PUT", `/api/platform/companies/${alias}/status`, { status }),
+};
+
 // AI agents ---------------------------------------------------------------------
 // A supervisor and specialist agents answer through the gateway (/agents/...). When an agent wants to change
 // something, the run pauses with an approval; the agent only acts after the person approves.
@@ -612,7 +658,30 @@ export interface AgentWorkflows {
   workflows: AgentWorkflow[];
 }
 
+export interface DocumentRead {
+  read: {
+    supplier_name?: string;
+    supplier_invoice_number?: string;
+    invoice_date?: string;
+    due_date?: string;
+    purchase_order_number?: string;
+    currency?: string;
+    total?: string;
+    lines: { description: string; quantity: string; unit_price: string }[];
+    uncertain_fields: string[];
+  };
+  purchase_order_id: string | null;
+  purchase_order_number?: string;
+  lines: { purchase_order_line_id: string; po_description: string; quantity: string; unit_price: string }[];
+  unmatched: string[];
+  warnings: string[];
+  model: string;
+}
+
 export const agentsApi = {
+  readDocument: (alias: string, filename: string, contentType: string, dataBase64: string) =>
+    request<DocumentRead>("POST", "/agents/documents/read",
+      { company: alias, filename, content_type: contentType, data_base64: dataBase64 }),
   ask: (alias: string, message: string, threadId?: string | null) =>
     request<AgentRun>("POST", "/agents/runs", { company: alias, message, thread_id: threadId ?? null }),
   decide: (alias: string, threadId: string, approved: boolean) =>

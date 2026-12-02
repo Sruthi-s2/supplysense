@@ -58,6 +58,7 @@ def test_a_workflow_reads_as_the_agent_and_waits_in_the_inbox(client, model, cor
     detail = client.get(f"/studio/runs/{run['thread_id']}?company=ember", headers=OWNER).json()
     assert detail["conversation"][0]["answer"] == "Morning collections: 1 reminder sent to Corner Cafe."
     assert [s["kind"] for s in detail["steps"]] == ["delegate", "approval", "action", "report", "answer"]
+    assert detail["steps"][1]["detail"].startswith("Approved by u-2:")  # who approved is kept (audit)
     listed = client.get("/studio/workflows?company=ember", headers=OWNER).json()["workflows"][0]
     assert listed["last_run"]["status"] == "done"
 

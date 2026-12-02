@@ -105,6 +105,10 @@ services:
       CORE_API_ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN}
       # Lets scheduled agent workflows read (only read) a company's data (ADR 0005)
       CORE_API_AGENTS_TOKEN: ${AGENTS_INTERNAL_TOKEN:?Add AGENTS_INTERNAL_TOKEN to deploy/local/.env}
+      # Inviting new people: the core API's Keycloak service account (created by scripts/dev/seed_keycloak.py)
+      CORE_API_KEYCLOAK_ADMIN_URL: http://keycloak:8080
+      CORE_API_KEYCLOAK_ADMIN_CLIENT_SECRET: ${CORE_API_KEYCLOAK_CLIENT_SECRET:-}
+      CORE_API_PUBLIC_URL: http://localhost:8000
     ports:
       - "8001:8000"   # http://localhost:8001 (8000 is kept for the gateway)
     healthcheck:
@@ -170,6 +174,31 @@ services:
       postgres:
         condition: service_healthy
 
+  prometheus:
+    # Observability: collects request and agent metrics from every service's /metrics (internal network only)
+    image: prom/prometheus:v3.1.0
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    # Observability: the "SupplySense · Operations & AI agents" dashboard (http://localhost:3000)
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me-grafana}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
   gateway:
     # The web app's single front door: login, session cookie, forwarding to the core API (ADR 0001)
     build: ../../services/gateway
@@ -212,3 +241,5 @@ services:
 volumes:
   pgdata:
   redisdata:
+  prometheus-data:
+  grafana-data:

@@ -12,8 +12,10 @@ from app.modules.payables.api import router as payables_router
 from app.modules.purchasing.api import router as purchasing_router
 from app.modules.sales.api import invoices_router, orders_router as sales_orders_router
 from app.shared import health
+from app.shared.metrics import instrument
 
 app = FastAPI(title=settings.app_name, version=settings.version)
+instrument(app, "core-api")
 
 app.include_router(health.router)
 app.include_router(companies_router)

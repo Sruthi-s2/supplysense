@@ -12,9 +12,11 @@ from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.metrics import instrument
 from app.payment_delay import features, model
 
 app = FastAPI(title="SupplySense ML service", version="0.1.0")
+instrument(app, "ml-service")
 
 
 def internal_only(x_internal_token: str = Header(default="")) -> None:

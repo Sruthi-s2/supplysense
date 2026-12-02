@@ -12,6 +12,7 @@ import {
   type StudioRunDetail,
 } from "@/api";
 import { AGENT_NAMES, StepsTrace } from "@/components/agents/AgentsPanel";
+import { AgentAvatar, AgentTeam } from "@/components/agents/agentStyle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -106,20 +107,40 @@ export function StudioPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight">
-            <Bot className="size-7 text-primary" aria-hidden="true" /> Agent Studio
-          </h1>
-          <p className="max-w-3xl text-muted-foreground">
-            A supervisor and specialist agents (Collections, Payables, Procurement, Sales) work on your data. Workflows
-            run them on a schedule; anything they want to change waits here until a person approves it.
-          </p>
+      <section className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-primary/15 via-primary/5 to-transparent p-6 sm:p-8">
+        <div className="pointer-events-none absolute -right-16 -top-20 size-72 rounded-full bg-primary/20 blur-3xl" aria-hidden="true" />
+        <div className="relative space-y-6">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-2">
+              <h1 className="flex items-center gap-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+                <Bot className="size-8 text-primary" aria-hidden="true" /> Agent Studio
+              </h1>
+              <p className="max-w-3xl text-muted-foreground">
+                A supervisor hands work to specialist agents. Workflows run them every day; anything they want to change
+                waits here until a person approves it, and every step is recorded.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl border bg-background/70 px-4 py-2 text-center backdrop-blur">
+                <p className="text-2xl font-semibold tabular-nums">{waiting.length}</p>
+                <p className="text-xs text-muted-foreground">waiting</p>
+              </div>
+              <div className="rounded-xl border bg-background/70 px-4 py-2 text-center backdrop-blur">
+                <p className="text-2xl font-semibold tabular-nums">{workflows?.workflows.filter((w) => w.enabled).length ?? "—"}</p>
+                <p className="text-xs text-muted-foreground">workflows on</p>
+              </div>
+              <div className="rounded-xl border bg-background/70 px-4 py-2 text-center backdrop-blur">
+                <p className="text-2xl font-semibold tabular-nums">{runs?.length ?? "—"}</p>
+                <p className="text-xs text-muted-foreground">runs</p>
+              </div>
+              <Button variant="outline" size="icon" aria-label="Refresh" onClick={() => void load()}>
+                <RefreshCw aria-hidden="true" />
+              </Button>
+            </div>
+          </div>
+          <AgentTeam />
         </div>
-        <Button variant="outline" onClick={() => void load()}>
-          <RefreshCw aria-hidden="true" /> Refresh
-        </Button>
-      </div>
+      </section>
 
       {error && <p className="text-destructive">{error}</p>}
       {!runs && !error && <Skeleton className="h-64" />}
@@ -144,7 +165,10 @@ export function StudioPage() {
                   </p>
                   <Button variant="link" size="sm" onClick={() => setOpenRun(run)}>See how the agents got here</Button>
                 </div>
-                <p className="text-xs text-muted-foreground">{run.approval.agent} asks for approval</p>
+                <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <AgentAvatar agent={Object.keys(AGENT_NAMES).find((k) => AGENT_NAMES[k] === run.approval!.agent) ?? "supervisor"} size="sm" />
+                  {run.approval.agent} asks for approval
+                </p>
                 <p className="font-medium">{run.approval.title}</p>
                 <p className="text-muted-foreground">{run.approval.summary}</p>
                 <div className="flex gap-2 pt-1">
@@ -183,7 +207,9 @@ export function StudioPage() {
                         <p className="font-medium">{w.name}</p>
                         <p className="text-xs text-muted-foreground">{w.description}</p>
                       </TableCell>
-                      <TableCell>{AGENT_NAMES[w.agent] ?? w.agent}</TableCell>
+                      <TableCell>
+                        <span className="flex items-center gap-2"><AgentAvatar agent={w.agent} size="sm" />{AGENT_NAMES[w.agent] ?? w.agent}</span>
+                      </TableCell>
                       <TableCell>
                         <Checkbox aria-label={`${w.name} on`} checked={w.enabled} disabled={!w.can_change}
                                   onCheckedChange={(v) => void save(w.key, v === true, w.run_at)} />

@@ -11,6 +11,7 @@ import {
   Building2,
   Sparkles,
   ShoppingCart,
+  UserCog,
   Users,
 } from "lucide-react";
 
@@ -56,6 +57,7 @@ export const NAVIGATION: NavGroup[] = [
     items: [
       { title: "Partners", icon: Users, path: "partners" },
       { title: "Catalogue & stock", icon: Boxes, path: "catalogue" },
+      { title: "Team & roles", icon: UserCog, path: "team" },
     ],
   },
 ];
@@ -66,8 +68,8 @@ export const PLATFORM_NAVIGATION: NavGroup[] = [
   {
     label: "Platform",
     items: [
-      { title: "Companies", icon: Building2 },
-      { title: "AI settings", icon: Sparkles },
+      { title: "Companies", icon: Building2, path: "companies" },
+      { title: "AI settings", icon: Sparkles, path: "ai-settings" },
     ],
   },
 ];

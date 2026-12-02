@@ -35,6 +35,16 @@ Workflow runs have no signed-in person: the core API accepts the shared secret `
 **approvals inbox**; whoever approves makes the change with their own token and roles. **Run history** shows every
 run (your own conversations and all workflow runs) with its step-by-step trace.
 
+**Document agent** (button "Read from a file" on Enter a supplier invoice)
+
+`POST /documents/read` takes a supplier's bill (PDF, PNG, JPEG or WebP, up to 5 MB) and returns a filled-in draft:
+supplier, their invoice number, dates, and the lines matched to the purchase order and its lines. With the cloud model
+switched on, Bedrock (Claude) or Anthropic reads the file itself (also photos and scans), answering through a forced
+`record_invoice` tool so the result is always structured; otherwise the local model reads the PDF's text (pypdf).
+Fields that look wrong (a date that is not a date, lines that do not add up to the total) are flagged as uncertain,
+and lines not on the PO are listed. Nothing is saved: the person checks the form and saves it as usual, and the core
+API then runs three-way matching. AP, owners and admins only.
+
 **Safety by design**
 
 - Business data only through the core API with the signed-in person's token: roles and row-level security apply.
@@ -58,6 +68,8 @@ run (your own conversations and all workflow runs) with its step-by-step trace.
 | `app/rag.py` | Retrieval over `app/knowledge/*.md` with BM25 |
 | `app/store.py` | Runs (conversations and workflow runs) and each company's workflow settings |
 | `app/workflows.py` | The built-in workflows and when one is due |
+| `app/documents.py` | The Document agent: read (cloud file or local PDF text), clean, match to the purchase order |
+| `app/metrics.py` | Prometheus metrics: requests, agent runs and steps, documents read, model fallbacks |
 
 Settings (`AGENTS_` prefix): `CORE_API_URL`, `DATABASE_URL` (empty = in memory), `OLLAMA_URL`, `OLLAMA_MODEL`,
 `CLOUD_PROVIDER` (`bedrock` / `anthropic` / `openai`), `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, `ANTHROPIC_API_KEY`,

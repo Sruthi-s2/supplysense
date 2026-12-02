@@ -1,0 +1,8 @@
+# Prometheus scrapes /metrics of every SupplySense service every 15 seconds (inside the Docker network only).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: supplysense
+    static_configs:
+      - targets: ["core-api:8000", "gateway:8000", "agents:8000", "ml-service:8000"]

@@ -132,3 +132,12 @@ def test_not_signed_in_or_wrong_company(client, model):
     assert ask(client, "hi", token="nobody").status_code == 401
     assert ask(client, "hi", company="other").status_code == 404
     assert model.calls == []
+
+
+def test_metrics_count_runs_and_steps(client, model):
+    model.say("Hello.")
+    ask(client, "hi")
+    text = client.get("/metrics").text
+    assert 'agent_runs_total{kind="chat",model="Local model (Qwen)",status="done"}' in text
+    assert 'agent_steps_total{agent="supervisor",kind="answer"}' in text
+    assert 'http_requests_total{method="POST",route="/runs",service="agents",status="200"}' in text

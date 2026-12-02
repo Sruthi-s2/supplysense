@@ -25,7 +25,7 @@ class Role(str, enum.Enum):
     AR = "ar"            # accounts receivable: invoices out, collections
     AP = "ap"            # accounts payable: supplier invoices, payments out
     BUYER = "buyer"      # purchase orders
-    SALES = "sales"      # quotes and sales orders
+    SALES = "sales"      # customers' orders: accept, ship
     VIEWER = "viewer"    # read only
 
 

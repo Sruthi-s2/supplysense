@@ -124,12 +124,16 @@ def build(models: Models, toolbox: Toolbox, company: str, roles: list[str], chec
                 steps.append({"agent": spec.name, "kind": "tool", "detail": f"{name}: not possible ({error})"})
                 continue
             decision = interrupt({**proposal.card(), "agent": spec.title})
+            by = decision.get("by", "a person") if isinstance(decision, dict) else "a person"
+            # The audit trail records who decided, in the run's trace (Agent Studio) and the metrics.
             if isinstance(decision, dict) and decision.get("approved"):
                 approved.append((call["id"], proposal))
-                steps.append({"agent": spec.name, "kind": "approval", "detail": f"Approved: {proposal.summary}"})
+                steps.append({"agent": spec.name, "kind": "approval", "by": by,
+                              "detail": f"Approved by {by}: {proposal.summary}"})
             else:
                 results[call["id"]] = json.dumps({"done": False, "declined": "The person declined this action."})
-                steps.append({"agent": spec.name, "kind": "approval", "detail": f"Declined: {proposal.summary}"})
+                steps.append({"agent": spec.name, "kind": "approval", "by": by,
+                              "detail": f"Rejected by {by}: {proposal.summary}"})
         # Phase 2: run the approved actions, with the token of the person who approved them.
         for call_id, proposal in approved:
             results[call_id] = toolbox.execute(proposal)

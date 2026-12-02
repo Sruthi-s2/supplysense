@@ -62,6 +62,21 @@ USERS = [
 ]
 
 
+CORE_API_CLIENT = {
+    "clientId": "supplysense-core-api",
+    "name": "SupplySense core API (invitations)",
+    "enabled": True,
+    "publicClient": False,
+    "serviceAccountsEnabled": True,  # client credentials: the API signs in as itself, no person involved
+    "standardFlowEnabled": False,
+    "directAccessGrantsEnabled": False,
+    "clientAuthenticatorType": "client-secret",
+}
+# Admin API permissions of that service account: users (create, find, email) and organizations (add members).
+# Keycloak manages organizations under the realm permission, so manage-realm is needed for that one call.
+CORE_API_PERMISSIONS = ["view-users", "query-users", "manage-users", "view-realm", "manage-realm"]
+
+
 def read_env(path: Path) -> dict[str, str]:
     """Read KEY=VALUE lines from the local .env file."""
     if not path.exists():
@@ -232,6 +247,21 @@ class Admin:
             sys.exit(f"Could not allow {role_name} in {client_id} tokens: {response.status_code} {response.text}")
         print(f"  + {role_name} allowed in {client_id} tokens")
 
+    def ensure_service_account_roles(self, client_id: str, roles: list[str]) -> None:
+        """Give a client's service account roles of the realm-management client (admin API permissions)."""
+        client = self.find_client(client_id)
+        account = self.get(f"/clients/{client['id']}/service-account-user")
+        management = self.find_client("realm-management")
+        assigned = {r["name"] for r in self.get(f"/users/{account['id']}/role-mappings/clients/{management['id']}")}
+        missing = [self.get(f"/clients/{management['id']}/roles/{name}") for name in roles if name not in assigned]
+        if not missing:
+            print(f"  = {client_id} service account already has its permissions")
+            return
+        response = self.post(f"/users/{account['id']}/role-mappings/clients/{management['id']}", json=missing)
+        if response.status_code != 204:
+            sys.exit(f"Could not give {client_id} its permissions: {response.status_code} {response.text}")
+        print(f"  + {client_id} may now: {', '.join(r['name'] for r in missing)}")
+
     def ensure_realm_role(self, user_id: str, username: str, role_name: str) -> None:
         assigned = self.get(f"/users/{user_id}/role-mappings/realm")
         if any(role["name"] == role_name for role in assigned):
@@ -285,6 +315,17 @@ def main() -> None:
         redirectUris=["http://localhost:8000/auth/callback"],
         webOrigins=["http://localhost:8000"],
     )
+    # The core API's own service account, used only to invite new people (create their sign-in, add them to the
+    # company's organization, email them a link to choose a password).
+    print("Core API service account (invitations)")
+    admin.ensure_client(CORE_API_CLIENT)
+    core_secret = env.get("CORE_API_KEYCLOAK_CLIENT_SECRET")
+    if core_secret:
+        admin.ensure_client_secret(CORE_API_CLIENT["clientId"], core_secret)
+        admin.ensure_service_account_roles(CORE_API_CLIENT["clientId"], CORE_API_PERMISSIONS)
+    else:
+        print("  ! CORE_API_KEYCLOAK_CLIENT_SECRET missing in .env: inviting people is turned off")
+
     gateway_secret = env.get("GATEWAY_CLIENT_SECRET")
     if gateway_secret:
         admin.ensure_client_secret("supplysense-web", gateway_secret)
