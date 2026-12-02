@@ -9,6 +9,7 @@ import {
   MessageSquareWarning,
   Package,
   Building2,
+  Inbox,
   Sparkles,
   ShoppingCart,
   UserCog,
@@ -68,6 +69,7 @@ export const PLATFORM_NAVIGATION: NavGroup[] = [
   {
     label: "Platform",
     items: [
+      { title: "Demo requests", icon: Inbox, path: "demo-requests" },
       { title: "Companies", icon: Building2, path: "companies" },
       { title: "AI settings", icon: Sparkles, path: "ai-settings" },
     ],

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     smtp_host: str = ""
     smtp_port: int = 1025
     mail_from: str = "billing@supplysense.local"
+    # Where "Request a demo" from the public website is announced (the platform team). Mailpit locally.
+    platform_team_email: str = "platform-team@supplysense.local"
 
     # The internal ML service (payment-delay risk on Collections). Empty URL = no predictions are shown.
     ml_service_url: str = ""

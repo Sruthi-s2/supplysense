@@ -570,6 +570,29 @@ export interface PlatformCompany {
   created_at: string;
 }
 
+export type DemoRequestStatus = "new" | "contacted" | "onboarded" | "declined";
+
+export interface DemoRequest {
+  id: string;
+  name: string;
+  email: string;
+  company_name: string;
+  job_title: string | null;
+  team_size: string | null;
+  message: string | null;
+  status: DemoRequestStatus;
+  company_alias: string | null;
+  created_at: string;
+}
+
+export interface OnboardInput {
+  name: string;
+  alias: string;
+  owner_name: string;
+  owner_email: string;
+  demo_request_id?: string;
+}
+
 export const teamApi = {
   team: (alias: string) => getJson<Team>(`${company(alias)}/team`),
   setRoles: (alias: string, userId: string, roles: Role[]) =>
@@ -581,6 +604,30 @@ export const teamApi = {
   companies: () => getJson<PlatformCompany[]>("/api/platform/companies"),
   setCompanyStatus: (alias: string, status: "active" | "suspended") =>
     request<PlatformCompany[]>("PUT", `/api/platform/companies/${alias}/status`, { status }),
+  // No self sign-up: demo requests from the website, then onboarding by a platform admin.
+  demoRequests: () => getJson<DemoRequest[]>("/api/platform/demo-requests"),
+  setDemoRequestStatus: (id: string, status: Exclude<DemoRequestStatus, "onboarded">) =>
+    request<DemoRequest[]>("PUT", `/api/platform/demo-requests/${id}/status`, { status }),
+  onboard: (input: OnboardInput) =>
+    request<{ company: PlatformCompany; email_sent: boolean }>("POST", "/api/platform/companies", input),
+};
+
+// The public landing page (no sign-in) ------------------------------------------------
+export interface DemoRequestInput {
+  name: string;
+  email: string;
+  company_name: string;
+  job_title?: string;
+  team_size?: "1-10" | "11-50" | "51-200" | "200+";
+  message?: string;
+  website?: string; // hidden from people; only bots fill it in
+}
+
+export type DemoAccount = { available: false } | { available: true; username: string; password: string };
+
+export const publicApi = {
+  requestDemo: (input: DemoRequestInput) => request<{ received: boolean }>("POST", "/public/demo-requests", input),
+  demoAccount: () => getJson<DemoAccount>("/auth/demo-account"),
 };
 
 // AI agents ---------------------------------------------------------------------
@@ -712,8 +759,9 @@ export function initials(name: string): string {
     .join("");
 }
 
-export function signIn(returnTo: string = window.location.pathname): void {
-  window.location.assign(`/auth/login?next=${encodeURIComponent(returnTo)}`);
+export function signIn(returnTo: string = window.location.pathname, loginHint?: string): void {
+  const hint = loginHint ? `&login_hint=${encodeURIComponent(loginHint)}` : "";
+  window.location.assign(`/auth/login?next=${encodeURIComponent(returnTo)}${hint}`);
 }
 
 export async function signOut(): Promise<void> {

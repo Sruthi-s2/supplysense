@@ -6,8 +6,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import Connection
 
 from app.modules.companies import services
-from app.modules.companies.schemas import (CloudOptIn, CompanyAiSettings, CompanyStatusIn, InviteIn, InviteOut, LimitIn, MeResponse,
-                                           MyRolesInCompany, PlatformAiSettings, PlatformCompany, RolesIn, TeamOut)
+from app.modules.companies.schemas import (CloudOptIn, CompanyAiSettings, CompanyStatusIn, DemoRequestIn, DemoRequestOut,
+                                           DemoRequestReceived, DemoRequestStatusIn, InviteIn, InviteOut, LimitIn,
+                                           MeResponse, MyRolesInCompany, OnboardIn, OnboardOut, PlatformAiSettings,
+                                           PlatformCompany, RolesIn, TeamOut)
 from app.shared.auth import CompanyContext, Principal, company_context, current_principal
 from app.shared.db import get_connection
 from app.shared.keycloak_admin import KeycloakAdmin, get_keycloak_admin
@@ -87,3 +89,32 @@ def invite(data: InviteIn, company: CompanyContext = Depends(company_context),
            keycloak: KeycloakAdmin | None = Depends(get_keycloak_admin)):
     """Invite a person by email with their roles (owner or admin). New people get an email to choose a password."""
     return services.invite(company, data, keycloak)
+
+
+# No self sign-up: the public website asks for a demo; a platform admin onboards the company -------------
+@router.post("/public/demo-requests", response_model=DemoRequestReceived, status_code=201)
+def request_demo(data: DemoRequestIn, connection: Connection = Depends(get_connection)):
+    """The landing page's "Request a demo" form. No sign-in; the platform team is emailed."""
+    return services.request_demo(connection, data)
+
+
+@router.get("/platform/demo-requests", response_model=list[DemoRequestOut])
+def demo_requests(principal: Principal = Depends(current_principal), connection: Connection = Depends(get_connection)):
+    """Platform admins: every demo request, newest first."""
+    return services.list_demo_requests(connection, principal)
+
+
+@router.put("/platform/demo-requests/{request_id}/status", response_model=list[DemoRequestOut])
+def demo_request_status(request_id: uuid.UUID, data: DemoRequestStatusIn,
+                        principal: Principal = Depends(current_principal),
+                        connection: Connection = Depends(get_connection)):
+    """Mark a request as contacted or declined (or new again)."""
+    return services.set_demo_request_status(connection, principal, request_id, data)
+
+
+@router.post("/platform/companies", response_model=OnboardOut, status_code=201)
+def onboard(data: OnboardIn, principal: Principal = Depends(current_principal),
+            connection: Connection = Depends(get_connection),
+            keycloak: KeycloakAdmin | None = Depends(get_keycloak_admin)):
+    """Onboard a company: its Keycloak organization, the company, and an invitation to its first owner."""
+    return services.onboard_company(connection, principal, data, keycloak)

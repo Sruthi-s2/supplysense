@@ -8,17 +8,23 @@ from sqlalchemy import Connection, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 
 from app.modules.companies import repositories
-from app.modules.companies.models import Company, Membership, PlatformSetting, RoleSetting
+from app.modules.companies.models import Company, DemoRequest, Membership, PlatformSetting, RoleSetting
 from app.modules.companies.schemas import (
     CloudOptIn,
     CompanyAiSettings,
     CompanyStatusIn,
+    DemoRequestIn,
+    DemoRequestOut,
+    DemoRequestReceived,
+    DemoRequestStatusIn,
     InviteIn,
     InviteOut,
     LimitIn,
     MeResponse,
     MyCompany,
     MyRolesInCompany,
+    OnboardIn,
+    OnboardOut,
     PlatformAiSettings,
     PlatformCompany,
     RoleLimit,
@@ -27,7 +33,9 @@ from app.modules.companies.schemas import (
     TeamOut,
     UserOut,
 )
+from app.config import settings
 from app.shared.auth import CompanyContext, Principal
+from app.shared.email import send_email
 from app.shared.keycloak_admin import InviteFailed, KeycloakAdmin
 from app.shared.tenancy import set_tenant_context
 
@@ -223,3 +231,112 @@ def invite(company: CompanyContext, data: InviteIn, keycloak: KeycloakAdmin | No
     repositories.replace_roles(company.connection, company.company_id, user_id, current.get(user_id, set()),
                                current.get(user_id, set()) | set(data.roles))
     return InviteOut(team=get_team(company), email_sent=email_sent)
+
+
+# Demo requests and onboarding: there is no self sign-up -----------------------------------
+# A business asks for a demo on the public website; the platform team talks to them; a platform admin then creates
+# the company (its Keycloak organization and its row here) and invites its first owner, who invites the team.
+
+def _as_platform_admin(connection: Connection, principal: Principal) -> None:
+    """Checked from the token first; the flag then lets row-level security show the demo requests (migration 0017)."""
+    _platform_admin(principal)
+    connection.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
+
+
+def _clean(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return value or None
+
+
+def request_demo(connection: Connection, data: DemoRequestIn) -> DemoRequestReceived:
+    """The public form. Stored, then announced to the platform team and confirmed to the person (best effort)."""
+    if data.website:  # the hidden field: a bot filled it in. Say thanks and keep nothing.
+        return DemoRequestReceived()
+    email = data.email.strip().lower()
+    connection.execute(insert(DemoRequest).values(
+        id=uuid.uuid4(), name=data.name.strip(), email=email, company_name=data.company_name.strip(),
+        job_title=_clean(data.job_title), team_size=data.team_size, message=_clean(data.message)))
+    lines = [f"Name: {data.name.strip()}", f"Email: {email}", f"Company: {data.company_name.strip()}",
+             f"Job title: {_clean(data.job_title) or '-'}", f"Team size: {data.team_size or '-'}", "",
+             _clean(data.message) or "(no message)", "", f"Open Demo requests in SupplySense: {settings.public_url}/demo-requests"]
+    send_email(to=settings.platform_team_email, subject=f"Demo request: {data.company_name.strip()}",
+               body="\n".join(lines), sender_name="SupplySense website")
+    send_email(to=email, subject="Your SupplySense demo request",
+               body=(f"Hi {data.name.strip().split(' ')[0]},\n\nThanks for your interest in SupplySense. Our team will "
+                     "contact you within one business day to schedule a walkthrough.\n\nOnce we have set up your company, "
+                     "the person you name as owner receives an email to choose a password, and can then invite the "
+                     "team.\n\nThe SupplySense team"),
+               sender_name="SupplySense")
+    return DemoRequestReceived()
+
+
+def _demo_request_out(row) -> DemoRequestOut:
+    return DemoRequestOut(id=row.id, name=row.name, email=row.email, company_name=row.company_name,
+                          job_title=row.job_title, team_size=row.team_size, message=row.message, status=row.status,
+                          company_alias=row.company_alias, created_at=row.created_at)
+
+
+def list_demo_requests(connection: Connection, principal: Principal) -> list[DemoRequestOut]:
+    _as_platform_admin(connection, principal)
+    rows = connection.execute(select(*DemoRequest.__table__.c).order_by(DemoRequest.created_at.desc())).all()
+    return [_demo_request_out(row) for row in rows]
+
+
+def set_demo_request_status(connection: Connection, principal: Principal, request_id: uuid.UUID,
+                            data: DemoRequestStatusIn) -> list[DemoRequestOut]:
+    _as_platform_admin(connection, principal)
+    current = connection.execute(select(DemoRequest.status).where(DemoRequest.id == request_id)).scalar()
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Demo request not found")
+    if current == "onboarded":
+        raise HTTPException(status.HTTP_409_CONFLICT, "This business is already onboarded")
+    connection.execute(update(DemoRequest).where(DemoRequest.id == request_id)
+                       .values(status=data.status, updated_at=func.now()))
+    return list_demo_requests(connection, principal)
+
+
+def onboard_company(connection: Connection, principal: Principal, data: OnboardIn,
+                    keycloak: KeycloakAdmin | None) -> OnboardOut:
+    """Create a company and invite its first owner:
+        1. the company's Keycloak organization (so its people's tokens name the company),
+        2. the company here (it also appears in the directory, so partners can find it),
+        3. the owner's sign-in, membership of the organization and a "choose your password" email,
+        4. the owner role here, and the demo request (if any) marked as onboarded.
+    Everything in our database is one transaction: if a step fails, nothing is kept here (Keycloak keeps the
+    organization, and a second attempt reuses it)."""
+    _as_platform_admin(connection, principal)
+    if keycloak is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE,
+                            "Onboarding is not set up (CORE_API_KEYCLOAK_ADMIN_CLIENT_SECRET is empty)")
+    taken = connection.execute(text("SELECT 1 FROM companies.platform_company_list() WHERE alias = :alias"),
+                               {"alias": data.alias}).first()
+    if taken:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"The SupplySense ID {data.alias} is already taken")
+    if data.demo_request_id is not None:
+        found = connection.execute(select(DemoRequest.status).where(DemoRequest.id == data.demo_request_id)).scalar()
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Demo request not found")
+        if found == "onboarded":
+            raise HTTPException(status.HTTP_409_CONFLICT, "This business is already onboarded")
+
+    name, email = data.name.strip(), data.owner_email.strip().lower()
+    first, _, last = data.owner_name.strip().partition(" ")
+    try:
+        organization_id = keycloak.create_organization(data.alias, name)
+        owner_id, email_sent = keycloak.invite(organization_id, email, first, last or first)
+    except InviteFailed as error:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Keycloak (the login server) refused: {error}")
+
+    company_id = uuid.uuid4()
+    set_tenant_context(connection, company_id=company_id, user_id=principal.user_id)  # a new company: its own id
+    connection.execute(insert(Company).values(id=company_id, keycloak_org_id=organization_id, alias=data.alias,
+                                              name=name))
+    owner_id = uuid.UUID(owner_id)
+    repositories.add_invited_user(connection, owner_id, email, data.owner_name.strip())
+    repositories.replace_roles(connection, company_id, owner_id, set(), {"owner"})
+    set_tenant_context(connection, user_id=principal.user_id)
+    if data.demo_request_id is not None:
+        connection.execute(update(DemoRequest).where(DemoRequest.id == data.demo_request_id)
+                           .values(status="onboarded", company_alias=data.alias, updated_at=func.now()))
+    company = next(c for c in list_companies(connection, principal) if c.alias == data.alias)
+    return OnboardOut(company=company, email_sent=email_sent)

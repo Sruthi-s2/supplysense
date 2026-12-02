@@ -8,7 +8,8 @@ import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
 import { CataloguePage } from "@/components/catalogue/CataloguePage";
 import { StudioPage } from "@/components/agents/StudioPage";
-import { AiSettingsPage, CompaniesPage } from "@/components/platform/PlatformPages";
+import { LandingPage } from "@/components/landing/LandingPage";
+import { AiSettingsPage, CompaniesPage, DemoRequestsPage } from "@/components/platform/PlatformPages";
 import { TeamPage } from "@/components/team/TeamPage";
 import { CollectionsPage } from "@/components/collections/CollectionsPage";
 import { DisputeDetail } from "@/components/disputes/DisputeDetail";
@@ -25,7 +26,6 @@ import { CustomerInvoicesPage } from "@/components/sales/CustomerInvoicesPage";
 import { SalesOrderDetail } from "@/components/sales/SalesOrderDetail";
 import { SalesOrderForm } from "@/components/sales/SalesOrderForm";
 import { SalesOrdersPage } from "@/components/sales/SalesOrdersPage";
-import { SignIn } from "@/components/SignIn";
 
 type State =
   | { kind: "loading" }
@@ -50,7 +50,7 @@ export function App() {
   }, []);
 
   if (state.kind === "loading") return <FullPageMessage loading />;
-  if (state.kind === "signed-out") return <SignIn />;
+  if (state.kind === "signed-out") return <LandingPage />;
   if (state.kind === "error") return <FullPageMessage message={state.message} />;
 
   const { me } = state;
@@ -82,6 +82,7 @@ export function App() {
         <Route path="c/:alias/catalogue" element={<CataloguePage />} />
         <Route path="c/:alias/agents" element={<StudioPage />} />
         <Route path="c/:alias/team" element={<TeamPage />} />
+        <Route path="demo-requests" element={<DemoRequestsPage />} />
         <Route path="companies" element={<CompaniesPage />} />
         <Route path="ai-settings" element={<AiSettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -145,3 +145,37 @@ class DirectoryEntry(Base):
     alias: Mapped[str] = mapped_column(String(63), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class DemoRequestStatus(str, enum.Enum):
+    NEW = "new"
+    CONTACTED = "contacted"
+    ONBOARDED = "onboarded"
+    DECLINED = "declined"
+
+
+class DemoRequest(Base):
+    """A business asking for a demo on the public website (there is no self sign-up).
+
+    Anyone may add one; only a platform admin may read or change them (row-level security, migration 0017).
+    When the platform admin onboards the business, company_alias names the company that was created.
+    """
+
+    __tablename__ = "demo_requests"
+    __table_args__ = (
+        CheckConstraint(_in_list("status", DemoRequestStatus), name="status_allowed"),
+        Index(None, "created_at"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(320))
+    company_name: Mapped[str] = mapped_column(String(200))
+    job_title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    team_size: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    message: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), server_default=DemoRequestStatus.NEW.value)
+    company_alias: Mapped[str | None] = mapped_column(String(63), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

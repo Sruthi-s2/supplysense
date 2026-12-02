@@ -118,3 +118,56 @@ class PlatformCompany(BaseModel):
 
 class CompanyStatusIn(BaseModel):
     status: Literal["active", "suspended"]
+
+
+# Demo requests and onboarding (no self sign-up) ----------------------------------------
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+TeamSize = Literal["1-10", "11-50", "51-200", "200+"]
+
+
+class DemoRequestIn(BaseModel):
+    """The public "Request a demo" form. "website" is a hidden field people never see: bots fill it in."""
+
+    name: str = Field(min_length=1, max_length=200)
+    email: str = Field(min_length=3, max_length=320, pattern=EMAIL_PATTERN)
+    company_name: str = Field(min_length=1, max_length=200)
+    job_title: str | None = Field(default=None, max_length=200)
+    team_size: TeamSize | None = None
+    message: str | None = Field(default=None, max_length=2000)
+    website: str | None = Field(default=None, max_length=200)
+
+
+class DemoRequestReceived(BaseModel):
+    received: bool = True
+
+
+class DemoRequestOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str
+    company_name: str
+    job_title: str | None
+    team_size: str | None
+    message: str | None
+    status: Literal["new", "contacted", "onboarded", "declined"]
+    company_alias: str | None
+    created_at: datetime
+
+
+class DemoRequestStatusIn(BaseModel):
+    status: Literal["new", "contacted", "declined"]  # "onboarded" is set by onboarding itself
+
+
+class OnboardIn(BaseModel):
+    """Platform admin: create a company and invite its first owner."""
+
+    name: str = Field(min_length=2, max_length=200)
+    alias: str = Field(min_length=3, max_length=63, pattern=r"^[a-z0-9]+(-[a-z0-9]+)*$")
+    owner_name: str = Field(min_length=1, max_length=200)
+    owner_email: str = Field(min_length=3, max_length=320, pattern=EMAIL_PATTERN)
+    demo_request_id: uuid.UUID | None = None
+
+
+class OnboardOut(BaseModel):
+    company: PlatformCompany
+    email_sent: bool  # False when the owner already had a sign-in (they simply see the new company)

@@ -26,8 +26,9 @@ export function NoCompany({ me }: { me: Me }) {
             </CardDescription>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground">
-            See every company under Companies (suspend or reactivate one), and offer the cloud model under AI settings.
-            New companies are onboarded with the seed scripts (scripts/dev).
+            Businesses ask for a demo on the website; they appear under Demo requests. After the demo, onboard the
+            company there (or under Companies): SupplySense creates it and emails its owner an invitation. Suspend or
+            reactivate companies under Companies, and offer the cloud model under AI settings.
           </CardContent>
         </Card>
         <CloudAiCard />

@@ -4,6 +4,8 @@
     /auth/callback  Keycloak sends the browser back here; tokens are stored server-side, a session cookie is set
     /auth/session   is this browser signed in?
     /auth/logout    end the session here and in Keycloak
+    /auth/demo-account  the read-only demo company's sign-in, shown on the landing page (if turned on)
+    /public/demo-requests  the landing page's "Request a demo" form, forwarded to the core API without a token
     /api/...        forwarded to the core API with the session's access token (refreshed when it expires)
     /agents/...     forwarded to the AI agents the same way (they call the core API with that same token)
     /health         liveness check
@@ -14,6 +16,7 @@ The browser never sees a token: it only holds an HttpOnly session cookie.
 
 from __future__ import annotations
 
+import re
 import secrets
 import time
 
@@ -28,6 +31,7 @@ from app.metrics import instrument
 from app.oidc import Keycloak, LoginFailed, new_pkce_pair
 from app.sessions import SessionStore
 
+LOGIN_HINT = re.compile(r"[A-Za-z0-9._@-]{1,100}")  # a username or email; nothing else is passed on to Keycloak
 REFRESH_MARGIN_SECONDS = 30  # refresh the access token when it has less than this left
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 FORWARDED_REQUEST_HEADERS = {"accept", "content-type", "accept-language"}
@@ -67,11 +71,19 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
 
     # Login ---------------------------------------------------------------
     @app.get("/auth/login")
-    def login(next: str | None = None):
+    def login(next: str | None = None, login_hint: str | None = None):
         state, nonce = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
         verifier, challenge = new_pkce_pair()
         sessions.save_login(state, {"nonce": nonce, "verifier": verifier, "next": safe_next(next)})
-        return RedirectResponse(keycloak.login_redirect(state, nonce, challenge), status_code=302)
+        hint = login_hint if login_hint and LOGIN_HINT.fullmatch(login_hint) else None
+        return RedirectResponse(keycloak.login_redirect(state, nonce, challenge, hint), status_code=302)
+
+    @app.get("/auth/demo-account")
+    def demo_account():
+        """The live demo: a read-only (viewer) account of a demo company. Shown to visitors on purpose."""
+        if not settings.demo_password:
+            return {"available": False}
+        return {"available": True, "username": settings.demo_username, "password": settings.demo_password}
 
     @app.get("/auth/callback")
     def callback(state: str | None = None, code: str | None = None, error: str | None = None):
@@ -113,6 +125,30 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
         response = JSONResponse({"logout_url": keycloak.logout_redirect(session and session.get("id_token"))})
         response.delete_cookie(settings.cookie_name, path="/")
         return response
+
+    # The public "Request a demo" form ---------------------------------------
+    @app.post("/public/demo-requests")
+    async def demo_request(request: Request):
+        body = await request.body()
+        return await run_in_threadpool(demo_request_blocking, request, body)
+
+    def demo_request_blocking(request: Request, body: bytes) -> Response:
+        if not origin_allowed(request):
+            return JSONResponse({"detail": "Request not from SupplySense"}, status_code=403)
+        visitor = request.client.host if request.client else "unknown"
+        key = f"demo-requests:{visitor}"
+        count = redis.incr(key)
+        if count == 1:
+            redis.expire(key, 3600)
+        if count > settings.demo_requests_per_hour:
+            return JSONResponse({"detail": "Too many requests from here; please try again later"}, status_code=429)
+        try:
+            upstream = http.post(f"{settings.core_api_url}/public/demo-requests", content=body,
+                                 headers={"content-type": "application/json"}, timeout=15)
+        except httpx2.HTTPError:
+            return JSONResponse({"detail": "Service not reachable"}, status_code=502)
+        return Response(content=upstream.content, status_code=upstream.status_code,
+                        headers={k: v for k, v in upstream.headers.items() if k.lower() in FORWARDED_RESPONSE_HEADERS})
 
     # Forwarding to the core API ------------------------------------------
     @app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

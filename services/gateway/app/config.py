@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     # Other pages allowed to send changes (comma separated), e.g. the Vite dev server http://localhost:5173.
     extra_origins: str = ""
 
+    # The read-only demo company on the landing page ("Try the live demo"): a viewer account whose sign-in is shown
+    # to visitors on purpose. Empty password = the demo button is hidden.
+    demo_username: str = "demo"
+    demo_password: str = ""
+    # "Request a demo" from the public page: at most this many per visitor address per hour (spam protection).
+    demo_requests_per_hour: int = 5
+
     # Session cookie. Idle timeout and absolute maximum match the Keycloak realm (30 minutes, 10 hours).
     cookie_name: str = "ss_session"
     cookie_secure: bool = False  # True in the cloud (HTTPS only)

@@ -68,6 +68,24 @@ class KeycloakAdmin:
         body = json.dumps(payload).encode() if payload is not None else None
         return self._send(url, method, body, {"Content-Type": "application/json"}, token)
 
+    def create_organization(self, alias: str, name: str) -> str:
+        """Create the company's Keycloak organization (or find it, if an earlier onboarding stopped half-way).
+
+        Returns its id. The domain is only a label Keycloak asks for; nobody signs in through it.
+        """
+        token = self._token()
+        response, _ = self._admin(token, "POST", "/organizations", {
+            "name": name, "alias": alias, "enabled": True,
+            "domains": [{"name": f"{alias}.supplysense.local", "verified": False}]})
+        if not isinstance(response, urllib.error.HTTPError) and "Location" in response.headers:
+            return response.headers["Location"].rsplit("/", 1)[1]
+        # Already there (409), or no address returned: look it up by its alias.
+        _, data = self._admin(token, "GET", "/organizations", params={"first": 0, "max": 1000, "briefRepresentation": "true"})
+        for organization in json.loads(data or b"[]"):
+            if organization.get("alias") == alias:
+                return organization["id"]
+        raise InviteFailed(f"Keycloak did not create the organization {alias}")
+
     def invite(self, organization_id: str, email: str, first_name: str, last_name: str) -> tuple[str, bool]:
         """Returns (Keycloak user id, True if a "choose your password" email was sent)."""
         token = self._token()

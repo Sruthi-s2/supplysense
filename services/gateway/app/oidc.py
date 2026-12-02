@@ -43,7 +43,7 @@ class Keycloak:
             key_for_token = lambda token: jwks.get_signing_key_from_jwt(token).key  # noqa: E731
         self.key_for_token = key_for_token
 
-    def login_redirect(self, state: str, nonce: str, code_challenge: str) -> str:
+    def login_redirect(self, state: str, nonce: str, code_challenge: str, login_hint: str | None = None) -> str:
         query = {
             "response_type": "code",
             "client_id": self.settings.client_id,
@@ -54,6 +54,8 @@ class Keycloak:
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
         }
+        if login_hint:
+            query["login_hint"] = login_hint  # fills in the username on Keycloak's page (the live demo)
         return f"{self.authorize_url}?{urlencode(query)}"
 
     def logout_redirect(self, id_token: str | None) -> str:

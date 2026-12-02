@@ -42,10 +42,11 @@ const danaSignedIn = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("App", () => {
-  it("shows the sign-in page when there is no session", async () => {
+  it("shows the public landing page when there is no session", async () => {
     mockServer({ "/auth/session": { body: { authenticated: false } } });
-    renderAt("/");
-    expect(await screen.findByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    renderAt("/c/ember-roasters");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(/purchase order to payment/i);
+    expect(screen.getAllByRole("button", { name: /sign in/i }).length).toBeGreaterThan(0);
   });
 
   it("opens the company in the address with the person's roles there", async () => {
