@@ -36,6 +36,11 @@ MEMBERSHIPS = [
     ("corner-cup", "maya", "owner"),
     ("corner-cup", "maya", "ap"),
     ("corner-cup", "dana", "ap"),
+    ("ember-roasters", "omar", "admin"),
+    ("ember-roasters", "ava", "ar"),
+    ("ember-roasters", "sofia", "sales"),
+    ("ember-roasters", "ben", "buyer"),
+    ("ember-roasters", "nina", "ap"),
 ]
 
 # Example adjustments of fixed roles (configuration, not customization).

@@ -59,6 +59,12 @@ USERS = [
     ("dana", "Dana", "Reed", "dana@books-by-dana.example", ["ember-roasters", "corner-cup"],
      "Ember: accounts receivable, Corner Cup: accounts payable", False),
     ("sam", "Sam", "Okafor", "sam@supplysense.example", [], "SupplySense platform admin", True),
+    # One person per single role at Ember, to show what each role sees (demo day).
+    ("omar", "Omar", "Ali", "omar@ember-roasters.example", ["ember-roasters"], "Ember: admin", False),
+    ("ava", "Ava", "Chen", "ava@ember-roasters.example", ["ember-roasters"], "Ember: accounts receivable only", False),
+    ("sofia", "Sofia", "Diaz", "sofia@ember-roasters.example", ["ember-roasters"], "Ember: sales only", False),
+    ("ben", "Ben", "Carter", "ben@ember-roasters.example", ["ember-roasters"], "Ember: buyer only", False),
+    ("nina", "Nina", "Patel", "nina@ember-roasters.example", ["ember-roasters"], "Ember: accounts payable only", False),
 ]
 
 

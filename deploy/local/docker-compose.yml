@@ -216,7 +216,7 @@ services:
       GATEWAY_WEB_URL: http://web:80
       GATEWAY_EXTRA_ORIGINS: http://localhost:5173   # Vite dev server (apps/web, npm run dev)
       # "Try the live demo" on the landing page: the read-only demo account (scripts/dev/seed_demo_visitor.py).
-      GATEWAY_DEMO_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      GATEWAY_DEMO_PASSWORD: ""   # live demo sign-in switched off: businesses request a demo instead
     ports:
       - "8000:8000"   # http://localhost:8000
     healthcheck:
