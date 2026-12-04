@@ -730,7 +730,57 @@ export interface DocumentRead {
   model: string;
 }
 
+export type IntakeKind = "sales_order" | "purchase_order" | "supplier_invoice";
+
+export interface IntakeLine {
+  description: string;
+  quantity: string;
+  unit_price: string;
+  unit?: string;
+  product_id?: string | null;
+  po_description?: string;
+}
+
+export interface IntakeItem {
+  id: string;
+  kind: IntakeKind;
+  source: "email" | "upload";
+  filename: string | null;
+  sender: string | null;
+  subject: string | null;
+  status: "pending" | "approving" | "approved" | "rejected" | "failed";
+  model: string | null;
+  error: string | null;
+  created_at: string;
+  draft: {
+    partner_name?: string;
+    reference?: string | null;
+    requested_date?: string | null;
+    total?: string;
+    lines: IntakeLine[];
+    warnings: string[];
+    read?: { supplier_name?: string; supplier_invoice_number?: string; invoice_date?: string; total?: string };
+    purchase_order_number?: string;
+  } | null;
+  result: { id: string | null; number: string | null; path: string } | null;
+}
+
+export interface IntakeInbox {
+  items: IntakeItem[];
+  kinds: IntakeKind[];
+  mailboxes: Partial<Record<IntakeKind, string>>;
+  email_on: boolean;
+}
+
 export const agentsApi = {
+  inbox: (alias: string) => getJson<IntakeInbox>(`/agents/intake?company=${encodeURIComponent(alias)}`),
+  checkMail: (alias: string) =>
+    request<{ added: number; failed: number }>("POST", `/agents/intake/check-mail?company=${encodeURIComponent(alias)}`),
+  uploadToInbox: (alias: string, kind: IntakeKind, filename: string, contentType: string, dataBase64: string) =>
+    request<{ added: number }>("POST", "/agents/intake/upload",
+      { company: alias, kind, filename, content_type: contentType, data_base64: dataBase64 }),
+  decideInbox: (alias: string, id: string, approve: boolean) =>
+    request<IntakeItem>("POST", `/agents/intake/${id}/${approve ? "approve" : "reject"}?company=${encodeURIComponent(alias)}`),
   readDocument: (alias: string, filename: string, contentType: string, dataBase64: string) =>
     request<DocumentRead>("POST", "/agents/documents/read",
       { company: alias, filename, content_type: contentType, data_base64: dataBase64 }),

@@ -8,6 +8,7 @@ import { FullPageMessage } from "@/components/FullPageMessage";
 import { NoCompany } from "@/components/NoCompany";
 import { CataloguePage } from "@/components/catalogue/CataloguePage";
 import { StudioPage } from "@/components/agents/StudioPage";
+import { IntakePage } from "@/components/agents/IntakePage";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { AiSettingsPage, CompaniesPage, DemoRequestsPage } from "@/components/platform/PlatformPages";
 import { TeamPage } from "@/components/team/TeamPage";
@@ -81,6 +82,7 @@ export function App() {
         <Route path="c/:alias/collections" element={<CollectionsPage />} />
         <Route path="c/:alias/catalogue" element={<CataloguePage />} />
         <Route path="c/:alias/agents" element={<StudioPage />} />
+        <Route path="c/:alias/inbox" element={<IntakePage />} />
         <Route path="c/:alias/team" element={<TeamPage />} />
         <Route path="demo-requests" element={<DemoRequestsPage />} />
         <Route path="companies" element={<CompaniesPage />} />

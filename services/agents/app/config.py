@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     # Workflows (scheduled agent runs with nobody signed in): the shared secret the core API accepts for a
     # read-only "agent" member, the time zone of the schedule, and how often to check for due workflows.
     internal_token: str = ""
+    mailpit_url: str = ""          # e.g. http://mailpit:8025; empty = no email intake
+    mail_domain: str = "supplysense.test"  # orders@<company>.<domain> and invoices@<company>.<domain>
     timezone: str = "UTC"
     scheduler_seconds: int = 60  # 0 = no scheduler (workflows still run with "Run now")
 
