@@ -12,6 +12,7 @@ from app.modules.disputes.public import DisputeRef
 
 from app.modules.purchasing.schemas import LineIn
 
+ChannelName = Literal["supplysense", "api", "email", "manual"]
 OrderStatusName = Literal["new", "accepted", "rejected", "shipped", "invoiced", "cancelled"]
 InvoiceStatusName = Literal["draft", "issued", "paid", "cancelled"]
 
@@ -24,6 +25,7 @@ class SalesOrderIn(BaseModel):
     requested_date: date | None = None
     notes: str | None = Field(default=None, max_length=1000)
     lines: list[LineIn] = Field(min_length=1, max_length=200)
+    channel: Literal["manual", "email"] = "manual"  # email: approved from the Document inbox
 
 
 class RejectIn(BaseModel):
@@ -57,6 +59,7 @@ class SalesOrderSummary(BaseModel):
     requested_date: date | None
     total: Decimal
     connected: bool  # arrived from the customer's purchase order on SupplySense
+    channel: ChannelName  # where it came from: SupplySense, the partner API, email or typed in
     created_at: datetime
 
 

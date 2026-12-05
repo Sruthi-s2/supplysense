@@ -21,6 +21,13 @@ import { cn } from "@/lib/utils";
 
 const DONE: Record<SIAction, string> = { recheck: "Matched again", approve: "Approved for payment", pay: "Payment recorded" };
 
+const CAME_IN: Record<string, string> = {
+  supplysense: "From their SupplySense invoice",
+  api: "From their system (partner API)",
+  email: "By email (Document inbox)",
+  manual: "Typed in by AP",
+};
+
 export function SupplierInvoiceDetail() {
   const { alias = "", id = "" } = useParams();
   const navigate = useNavigate();
@@ -161,7 +168,7 @@ export function SupplierInvoiceDetail() {
               {invoice.purchase_order_number}
             </Button>
           </div>
-          <Fact label="Came in" value={invoice.connected ? "From their SupplySense invoice" : "Typed in by AP"} />
+          <Fact label="Came in" value={CAME_IN[invoice.channel] ?? "Typed in by AP"} />
           <Fact label="Invoice date" value={formatDate(invoice.invoice_date)} />
           <Fact label="Due" value={formatDate(invoice.due_date)} />
           {invoice.approved_at && <Fact label="Approved on" value={formatDate(invoice.approved_at)} />}

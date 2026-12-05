@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     demo_password: str = ""
     # "Request a demo" from the public page: at most this many per visitor address per hour (spam protection).
     demo_requests_per_hour: int = 5
+    # Partner API (/partner-api/...): calls per API key per minute, counted in Redis.
+    partner_api_per_minute: int = 60
 
     # Session cookie. Idle timeout and absolute maximum match the Keycloak realm (30 minutes, 10 hours).
     cookie_name: str = "ss_session"

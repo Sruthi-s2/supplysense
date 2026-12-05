@@ -25,6 +25,13 @@ const STEPS: { label: string; reached: SOStatus[] }[] = [
   { label: "Invoiced", reached: ["invoiced"] },
 ];
 
+const CAME_IN: Record<string, string> = {
+  supplysense: "From their SupplySense PO",
+  api: "From their system (partner API)",
+  email: "By email (Document inbox)",
+  manual: "Typed in by sales",
+};
+
 export function SalesOrderDetail() {
   const { alias = "", id = "" } = useParams();
   const navigate = useNavigate();
@@ -142,6 +149,17 @@ export function SalesOrderDetail() {
           </CardContent>
         </Card>
       )}
+      {order.channel === "api" && order.status === "new" && (
+        <Card className="border-amber-600/30 bg-amber-500/5">
+          <CardContent className="flex gap-2 text-sm">
+            <Link2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              {order.customer_name} sent this as order {order.customer_reference} from their own system (partner API).
+              Accept or reject it — their system can read your answer.
+            </span>
+          </CardContent>
+        </Card>
+      )}
       {order.status === "shipped" && order.connected && (
         <p className="text-sm text-muted-foreground">
           {order.customer_name} sees it as shipped. They record what actually arrives; their payment follows what they received.
@@ -160,7 +178,7 @@ export function SalesOrderDetail() {
           <Fact label="Ordered on" value={formatDate(order.order_date)} />
           <Fact label="Wanted by" value={formatDate(order.requested_date)} />
           <Fact label="Total" value={formatMoney(order.total, order.currency)} />
-          <Fact label="Came in" value={order.connected ? "From their SupplySense PO" : "Typed in by sales"} />
+          <Fact label="Came in" value={CAME_IN[order.channel] ?? "Typed in by sales"} />
           {order.shipped_at && <Fact label="Shipped on" value={formatDate(order.shipped_at)} />}
           {order.cancelled_at && <Fact label="Cancelled on" value={formatDate(order.cancelled_at)} />}
           {order.notes && <div className="sm:col-span-2 lg:col-span-4"><Fact label="Notes" value={order.notes} /></div>}

@@ -15,7 +15,7 @@ export function RoleBadges({ customer, supplier }: { customer: boolean; supplier
 const CONNECTION = {
   connected: { label: "Connected", icon: Link2, className: "border-emerald-600/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" },
   invited: { label: "Invited", icon: CircleDashed, className: "border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400" },
-  offline: { label: "Offline", icon: Unplug, className: "text-muted-foreground" },
+  offline: { label: "Not on SupplySense", icon: Unplug, className: "text-muted-foreground" },
 } as const;
 
 export function ConnectionBadge({ status }: { status: ConnectionStatus }) {

@@ -80,6 +80,7 @@ def test_supplier_invoice_pdf_is_read_and_approved_into_a_supplier_invoice(clien
     path, body, _ = core.posts()[0]
     assert path == "/supplier-invoices" and body["purchase_order_id"] == "po-7"
     assert body["supplier_invoice_number"] == "BB-1042" and len(body["lines"]) == 2
+    assert body["channel"] == "email"  # Supplier invoices shows where it came from
 
 
 def test_customer_po_pdf_is_read_by_the_local_model(client, model):

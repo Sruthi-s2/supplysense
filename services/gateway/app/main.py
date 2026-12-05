@@ -8,6 +8,8 @@
     /public/demo-requests  the landing page's "Request a demo" form, forwarded to the core API without a token
     /api/...        forwarded to the core API with the session's access token (refreshed when it expires)
     /agents/...     forwarded to the AI agents the same way (they call the core API with that same token)
+    /partner-api/.. a partner's own system, with its API key (no session, no cookie): rate-limited per key,
+                    forwarded to the core API, which checks the key
     /health         liveness check
     everything else the web app (React), fetched from the web container
 
@@ -16,6 +18,7 @@ The browser never sees a token: it only holds an HttpOnly session cookie.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 import time
@@ -36,6 +39,8 @@ REFRESH_MARGIN_SECONDS = 30  # refresh the access token when it has less than th
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 FORWARDED_REQUEST_HEADERS = {"accept", "content-type", "accept-language"}
 FORWARDED_RESPONSE_HEADERS = {"content-type", "cache-control"}
+PARTNER_REQUEST_HEADERS = {"accept", "content-type", "x-api-key", "idempotency-key"}
+PARTNER_RESPONSE_HEADERS = {"content-type", "idempotent-replayed", "www-authenticate"}
 WEB_RESPONSE_HEADERS = {
     "content-type", "cache-control", "etag", "last-modified",
     "content-security-policy", "x-content-type-options", "referrer-policy",
@@ -196,6 +201,35 @@ def create_app(settings: Settings, redis: Redis, http: httpx2.Client, keycloak: 
             status_code=upstream.status_code,
             headers={k: v for k, v in upstream.headers.items() if k.lower() in FORWARDED_RESPONSE_HEADERS},
         )
+
+    # The partner API: a partner's own system, not a browser -------------------
+    @app.api_route("/partner-api/{path:path}", methods=["GET", "POST"])
+    async def partner_api(path: str, request: Request):
+        body = await request.body()
+        return await run_in_threadpool(partner_api_blocking, path, request, body)
+
+    def partner_api_blocking(path: str, request: Request, body: bytes) -> Response:
+        api_key = request.headers.get("x-api-key")
+        if not api_key:
+            return JSONResponse({"detail": "Send your SupplySense API key in the X-API-Key header"}, status_code=401,
+                                headers={"WWW-Authenticate": "ApiKey"})
+        # Count per key (its hash, never the key itself) per minute; the core API checks whether the key is valid.
+        key = f"partner-api:{hashlib.sha256(api_key.encode()).hexdigest()[:32]}:{int(time.time() // 60)}"
+        count = redis.incr(key)
+        if count == 1:
+            redis.expire(key, 120)
+        if count > settings.partner_api_per_minute:
+            return JSONResponse({"detail": "Too many calls with this key; try again in a minute"}, status_code=429,
+                                headers={"Retry-After": "60"})
+        headers = {k: v for k, v in request.headers.items() if k.lower() in PARTNER_REQUEST_HEADERS}
+        try:
+            upstream = http.request(request.method, f"{settings.core_api_url}/partner-api/{path}",
+                                    params=list(request.query_params.multi_items()), content=body,
+                                    headers=headers, timeout=30)
+        except httpx2.HTTPError:
+            return JSONResponse({"detail": "Service not reachable"}, status_code=502)
+        return Response(content=upstream.content, status_code=upstream.status_code,
+                        headers={k: v for k, v in upstream.headers.items() if k.lower() in PARTNER_RESPONSE_HEADERS})
 
     # The web app ----------------------------------------------------------
     # Registered last, so /auth, /api, /agents and /health are matched first. One address for the browser

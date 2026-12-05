@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from sqlalchemy import Connection, select
 
-from app.modules.companies.models import DirectoryEntry, RoleSetting
+from app.modules.companies.models import DirectoryEntry, Membership, RoleSetting, User
 
 
 @dataclass(frozen=True)
@@ -44,3 +44,19 @@ def role_setting(connection: Connection, company_id: uuid.UUID, role: str, setti
             RoleSetting.company_id == company_id, RoleSetting.role == role, RoleSetting.setting == setting
         )
     ).scalar_one_or_none()
+
+
+def manager_emails(connection: Connection, company_id: uuid.UUID) -> list[str]:
+    """Email addresses of a company's active owners and admins (who may answer connection requests).
+
+    Row-level security only shows the members of the current company, so the caller sets that company first
+    (on_behalf_of when it is another company).
+    """
+    rows = connection.execute(
+        select(User.email).distinct()
+        .join(Membership, Membership.user_id == User.id)
+        .where(Membership.company_id == company_id, Membership.role.in_(("owner", "admin")),
+               Membership.status == "active")
+        .order_by(User.email)
+    ).scalars().all()
+    return list(rows)

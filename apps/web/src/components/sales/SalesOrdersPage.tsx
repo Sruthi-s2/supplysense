@@ -1,11 +1,13 @@
-import { Link2, Package, Plus, Search } from "lucide-react";
+import { Inbox, Link2, Package, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
-import { ApiError, api, type SOStatus, type SalesOrderSummary } from "@/api";
+import { ApiError, agentsApi, api, type IntakeItem, type SOStatus, type SalesOrderSummary } from "@/api";
 import { formatDate, formatMoney } from "@/components/purchasing/format";
 import { OrderStatusBadge, SALES_ROLES } from "@/components/sales/format";
+import { SourceBadge } from "@/components/SourceBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -16,7 +18,7 @@ import { useCompany } from "@/hooks/use-company";
 
 const VIEWS: Record<string, { label: string; statuses: SOStatus[] | null }> = {
   all: { label: "All", statuses: null },
-  new: { label: "New", statuses: ["new"] },
+  to_approve: { label: "To approve", statuses: ["new"] },  // from SupplySense or a partner's system; plus email drafts
   to_ship: { label: "To ship", statuses: ["accepted"] },
   to_invoice: { label: "To invoice", statuses: ["shipped"] },
   closed: { label: "Closed", statuses: ["invoiced", "rejected", "cancelled"] },
@@ -29,6 +31,7 @@ export function SalesOrdersPage() {
   const [orders, setOrders] = useState<SalesOrderSummary[] | null>(null);
   const [view, setView] = useState("all");
   const [search, setSearch] = useState("");
+  const [drafts, setDrafts] = useState<IntakeItem[]>([]);  // orders read from email, waiting in the Document inbox
 
   useEffect(() => {
     if (company.kind !== "ready") return;
@@ -36,10 +39,16 @@ export function SalesOrdersPage() {
       setOrders([]);
       toast.error(failure instanceof ApiError ? failure.message : "Could not load sales orders.");
     });
+    // Best effort: people without the Document inbox simply see no drafts.
+    agentsApi.inbox(alias)
+      .then((inbox) => setDrafts(inbox.items.filter((i) => i.kind === "sales_order" && i.status === "pending")))
+      .catch(() => setDrafts([]));
   }, [alias, company.kind]);
 
   const counts = useMemo(() => Object.fromEntries(Object.entries(VIEWS).map(([key, { statuses }]) =>
-    [key, (orders ?? []).filter((o) => !statuses || statuses.includes(o.status)).length])), [orders]);
+    [key, (orders ?? []).filter((o) => !statuses || statuses.includes(o.status)).length
+      + (key === "to_approve" ? drafts.length : 0)])), [orders, drafts]);
+  const showDrafts = view === "to_approve" && drafts.length > 0;
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -59,11 +68,14 @@ export function SalesOrdersPage() {
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight">Sales orders</h1>
           <p className="text-muted-foreground">
-            What customers order from {company.company.name}. Orders from connected customers arrive here by themselves.
+            Every order {company.company.name} receives, in one place: from customers on SupplySense, from their own
+            systems (partner API) and by email. Each one waits in To approve until someone accepts it.
           </p>
         </div>
         {canCreate && (
-          <Button onClick={() => navigate(`/c/${alias}/sales-orders/new`)}><Plus aria-hidden="true" /> New sales order</Button>
+          <Button variant="outline" onClick={() => navigate(`/c/${alias}/sales-orders/new`)}>
+            <Plus aria-hidden="true" /> Add manually
+          </Button>
         )}
       </div>
 
@@ -85,11 +97,11 @@ export function SalesOrdersPage() {
       <Card className="py-0">
         {orders === null ? (
           <div className="space-y-2 p-4">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-10" />)}</div>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 && !showDrafts ? (
           <div className="flex flex-col items-center gap-2 py-14 text-center text-muted-foreground">
             <Package className="size-10 opacity-60" aria-hidden="true" />
             <p className="font-medium text-foreground">{orders.length === 0 ? "No sales orders yet" : "No sales orders match"}</p>
-            <p className="text-sm">{orders.length === 0 ? "Connected customers' purchase orders will appear here." : "Try another search or tab."}</p>
+            <p className="text-sm">{orders.length === 0 ? "Orders from SupplySense, partner systems and email will appear here." : "Try another search or tab."}</p>
           </div>
         ) : (
           <Table>
@@ -99,12 +111,30 @@ export function SalesOrdersPage() {
                 <TableHead>Customer</TableHead>
                 <TableHead>Their reference</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Source</TableHead>
                 <TableHead>Ordered</TableHead>
                 <TableHead>Wanted by</TableHead>
                 <TableHead className="pr-4 text-right">Total</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
+              {showDrafts && drafts.map((draft) => (
+                <TableRow key={draft.id} className="cursor-pointer" onClick={() => navigate(`/c/${alias}/inbox`)}>
+                  <TableCell className="pl-4 text-muted-foreground">
+                    <a href={`/c/${alias}/inbox`} className="hover:underline" onClick={(e) => { e.preventDefault(); navigate(`/c/${alias}/inbox`); }}>
+                      Draft
+                    </a>
+                  </TableCell>
+                  <TableCell>{draft.draft?.partner_name ?? draft.sender ?? "Unknown sender"}</TableCell>
+                  <TableCell className="text-muted-foreground">{draft.draft?.reference ?? "—"}</TableCell>
+                  <TableCell><Badge variant="outline" className="border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                    <Inbox aria-hidden="true" /> Check in Document inbox</Badge></TableCell>
+                  <TableCell><SourceBadge channel="email" /></TableCell>
+                  <TableCell className="tabular-nums">{formatDate(draft.created_at.slice(0, 10))}</TableCell>
+                  <TableCell className="tabular-nums">{formatDate(draft.draft?.requested_date ?? null)}</TableCell>
+                  <TableCell className="pr-4 text-right tabular-nums">{draft.draft?.total ? formatMoney(draft.draft.total, "USD") : "—"}</TableCell>
+                </TableRow>
+              ))}
               {visible.map((order) => (
                 <TableRow key={order.id} className="cursor-pointer" onClick={() => open(order.id)}>
                   <TableCell className="pl-4 font-medium">
@@ -121,6 +151,7 @@ export function SalesOrdersPage() {
                   </TableCell>
                   <TableCell className="text-muted-foreground">{order.customer_reference ?? "—"}</TableCell>
                   <TableCell><OrderStatusBadge status={order.status} /></TableCell>
+                  <TableCell><SourceBadge channel={order.channel} /></TableCell>
                   <TableCell className="tabular-nums">{formatDate(order.order_date)}</TableCell>
                   <TableCell className="tabular-nums">{formatDate(order.requested_date)}</TableCell>
                   <TableCell className="pr-4 text-right tabular-nums">{formatMoney(order.total, order.currency)}</TableCell>

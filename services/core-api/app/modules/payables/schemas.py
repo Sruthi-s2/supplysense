@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.modules.disputes.public import DisputeRef
 
 InvoiceStatusName = Literal["received", "matched", "exception", "approved", "paid", "rejected", "cancelled"]
+ChannelName = Literal["supplysense", "api", "email", "manual"]
 MatchStatusName = Literal["matched", "not_received", "price_over", "not_on_po"]
 
 
@@ -28,6 +29,7 @@ class SupplierInvoiceIn(BaseModel):
     due_date: date | None = None  # invoice date + the supplier's payment terms if not given
     notes: str | None = Field(default=None, max_length=1000)
     lines: list[InvoiceLineIn] = Field(min_length=1, max_length=200)
+    channel: Literal["manual", "email"] = "manual"  # email: approved from the Document inbox
 
 
 class RejectIn(BaseModel):
@@ -71,6 +73,7 @@ class SupplierInvoiceSummary(BaseModel):
     credited_amount: Decimal  # credit note agreed in a dispute
     amount_to_pay: Decimal    # payable total, but never more than the bill after the credit
     connected: bool  # arrived from the supplier's SupplySense invoice
+    channel: ChannelName
     created_at: datetime
 
 

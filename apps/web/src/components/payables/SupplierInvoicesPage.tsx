@@ -1,11 +1,13 @@
-import { ArrowLeftRight, FileText, Link2, Plus, Search } from "lucide-react";
+import { ArrowLeftRight, FileText, Inbox, Link2, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 
-import { ApiError, api, type SIStatus, type SupplierInvoiceSummary } from "@/api";
+import { ApiError, agentsApi, api, type IntakeItem, type SIStatus, type SupplierInvoiceSummary } from "@/api";
 import { AP_ROLES, SIStatusBadge } from "@/components/payables/format";
 import { formatDate, formatMoney } from "@/components/purchasing/format";
+import { SourceBadge } from "@/components/SourceBadge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -18,7 +20,7 @@ import { cn } from "@/lib/utils";
 const VIEWS: Record<string, { label: string; statuses: SIStatus[] | null }> = {
   all: { label: "All", statuses: null },
   exception: { label: "Exceptions", statuses: ["exception"] },
-  to_approve: { label: "To approve", statuses: ["matched", "exception"] },
+  to_approve: { label: "To approve", statuses: ["received", "matched", "exception"] },  // plus email drafts
   to_pay: { label: "To pay", statuses: ["approved"] },
   closed: { label: "Closed", statuses: ["paid", "rejected", "cancelled"] },
 };
@@ -31,6 +33,7 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
   const [invoices, setInvoices] = useState<SupplierInvoiceSummary[] | null>(null);
   const [view, setView] = useState(mode === "matching" ? "exception" : "all");
   const [search, setSearch] = useState("");
+  const [drafts, setDrafts] = useState<IntakeItem[]>([]);  // bills read from email, waiting in the Document inbox
 
   useEffect(() => setView(mode === "matching" ? "exception" : "all"), [mode]);
 
@@ -40,10 +43,15 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
       setInvoices([]);
       toast.error(failure instanceof ApiError ? failure.message : "Could not load supplier invoices.");
     });
+    agentsApi.inbox(alias)
+      .then((inbox) => setDrafts(inbox.items.filter((i) => i.kind === "supplier_invoice" && i.status === "pending")))
+      .catch(() => setDrafts([]));
   }, [alias, company.kind]);
 
   const counts = useMemo(() => Object.fromEntries(Object.entries(VIEWS).map(([key, { statuses }]) =>
-    [key, (invoices ?? []).filter((i) => !statuses || statuses.includes(i.status)).length])), [invoices]);
+    [key, (invoices ?? []).filter((i) => !statuses || statuses.includes(i.status)).length
+      + (key === "to_approve" ? drafts.length : 0)])), [invoices, drafts]);
+  const showDrafts = view === "to_approve" && drafts.length > 0;
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -67,7 +75,7 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
           <p className="max-w-3xl text-muted-foreground">
             {matching
               ? "Each bill is checked against its purchase order and what actually arrived. Exceptions need a person to decide."
-              : `Bills ${company.company.name} received. Connected suppliers' invoices arrive by themselves; others are typed in.`}
+              : `Every bill ${company.company.name} receives: from suppliers on SupplySense, from their own systems (partner API), by email, or typed in. AP approves each one.`}
           </p>
         </div>
         {canEnter && !matching && (
@@ -93,7 +101,7 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
       <Card className="py-0">
         {invoices === null ? (
           <div className="space-y-2 p-4">{[1, 2, 3].map((n) => <Skeleton key={n} className="h-10" />)}</div>
-        ) : visible.length === 0 ? (
+        ) : visible.length === 0 && !showDrafts ? (
           <div className="flex flex-col items-center gap-2 py-14 text-center text-muted-foreground">
             {matching ? <ArrowLeftRight className="size-10 opacity-60" aria-hidden="true" /> : <FileText className="size-10 opacity-60" aria-hidden="true" />}
             <p className="font-medium text-foreground">
@@ -109,12 +117,31 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
                 <TableHead>Their invoice</TableHead>
                 <TableHead>PO</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Source</TableHead>
                 <TableHead>Due</TableHead>
                 <TableHead className="text-right">Billed</TableHead>
                 <TableHead className="pr-4 text-right">Payable</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
+              {showDrafts && drafts.map((draft) => (
+                <TableRow key={draft.id} className="cursor-pointer" onClick={() => navigate(`/c/${alias}/inbox`)}>
+                  <TableCell className="pl-4 text-muted-foreground">
+                    <a href={`/c/${alias}/inbox`} className="hover:underline" onClick={(e) => { e.preventDefault(); navigate(`/c/${alias}/inbox`); }}>
+                      Draft
+                    </a>
+                  </TableCell>
+                  <TableCell>{draft.draft?.read?.supplier_name ?? draft.draft?.partner_name ?? draft.sender ?? "Unknown sender"}</TableCell>
+                  <TableCell className="text-muted-foreground">{draft.draft?.read?.supplier_invoice_number ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">{draft.draft?.purchase_order_number ?? "—"}</TableCell>
+                  <TableCell><Badge variant="outline" className="border-amber-600/30 bg-amber-500/10 text-amber-700 dark:text-amber-400">
+                    <Inbox aria-hidden="true" /> Check in Document inbox</Badge></TableCell>
+                  <TableCell><SourceBadge channel="email" /></TableCell>
+                  <TableCell className="tabular-nums">—</TableCell>
+                  <TableCell className="text-right tabular-nums">{draft.draft?.read?.total ?? "—"}</TableCell>
+                  <TableCell className="pr-4 text-right tabular-nums">—</TableCell>
+                </TableRow>
+              ))}
               {visible.map((invoice) => {
                 const short = Number(invoice.payable_total) < Number(invoice.invoice_total);
                 return (
@@ -134,6 +161,7 @@ export function SupplierInvoicesPage({ mode = "invoices" }: { mode?: "invoices" 
                     <TableCell className="text-muted-foreground">{invoice.supplier_invoice_number}</TableCell>
                     <TableCell className="text-muted-foreground">{invoice.purchase_order_number}</TableCell>
                     <TableCell><SIStatusBadge status={invoice.status} /></TableCell>
+                    <TableCell><SourceBadge channel={invoice.channel} /></TableCell>
                     <TableCell className="tabular-nums">{formatDate(invoice.due_date)}</TableCell>
                     <TableCell className="text-right tabular-nums">{formatMoney(invoice.invoice_total, invoice.currency)}</TableCell>
                     <TableCell className={cn("pr-4 text-right tabular-nums", short && "font-medium text-amber-700 dark:text-amber-400")}>

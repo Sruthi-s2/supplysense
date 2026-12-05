@@ -13,7 +13,7 @@ from decimal import Decimal
 from sqlalchemy import Connection, func, insert, select, text, update
 
 from app.modules.catalogue.public import find_by_sku
-from app.modules.partners.public import find_connected_partner
+from app.modules.partners.public import find_connected_partner, get_partner
 from app.modules.sales.models import CustomerInvoice, SalesOrder, SalesOrderLine
 from app.shared.tenancy import on_behalf_of
 
@@ -62,6 +62,7 @@ def receive_purchase_order(connection: Connection, supplier_company_id: uuid.UUI
                 customer_reference=order.number, status="new", currency=order.currency,
                 requested_date=order.expected_date, notes=order.notes,
                 source_company_id=order.buyer_company_id, source_purchase_order_id=order.purchase_order_id,
+                channel="supplysense",
             ).returning(SalesOrder.id)
         ).scalar_one()
         products = {line.sku: find_by_sku(connection, line.sku) for line in order.lines if line.sku}
@@ -185,3 +186,76 @@ def record_customer_payment(connection: Connection, invoice_id: uuid.UUID, amoun
                 **({"status": "paid"} if settled else {}))
     )
     return "paid" if settled else "issued"
+
+
+# Orders from a partner's own system (partner API) ----------------------------------
+
+class AlreadyReceived(ValueError):
+    """The partner sent an order it had already sent (same order reference)."""
+
+
+@dataclass(frozen=True)
+class ApiOrderLine:
+    sku: str
+    quantity: Decimal
+    unit_price: Decimal | None  # their agreed price; our catalogue price if they leave it out
+
+
+def receive_api_order(connection: Connection, *, company_id: uuid.UUID, partner_id: uuid.UUID, reference: str,
+                      requested_date: date | None, notes: str | None, lines: list[ApiOrderLine]) -> tuple[uuid.UUID, str]:
+    """An order sent by a customer's own system: it waits as a NEW sales order until Sales accepts or rejects it.
+
+    Runs with the selling company as the context (set from the API key). Raises ValueError with a message that is
+    safe to show the partner (AlreadyReceived for a repeat).
+    """
+    customer = get_partner(connection, partner_id)
+    if customer is None or not customer.active or not customer.is_customer:
+        raise ValueError("You are not set up as a customer of this company")
+    if customer.connected:
+        raise ValueError("You are connected on SupplySense: send purchase orders there instead")
+    repeat = connection.execute(
+        select(SalesOrder.number).where(SalesOrder.partner_id == partner_id, SalesOrder.customer_reference == reference,
+                                        SalesOrder.status.not_in(("rejected", "cancelled")))
+    ).scalar_one_or_none()
+    if repeat is not None:
+        raise AlreadyReceived(f"Order {reference} was already received as {repeat}")
+
+    products = {line.sku: find_by_sku(connection, line.sku) for line in lines}
+    unknown = sorted(sku for sku, product in products.items() if product is None or not product.active)
+    if unknown:
+        raise ValueError(f"Unknown or unavailable product codes (SKU): {', '.join(unknown)}")
+
+    number = connection.execute(text("SELECT sales.next_number('SO')")).scalar_one()
+    order_id = connection.execute(
+        insert(SalesOrder).values(
+            company_id=company_id, number=number, partner_id=customer.id, customer_name=customer.name,
+            customer_reference=reference, status="new", channel="api", currency=customer.currency,
+            requested_date=requested_date, notes=notes,
+        ).returning(SalesOrder.id)
+    ).scalar_one()
+    connection.execute(insert(SalesOrderLine), [
+        {"company_id": company_id, "sales_order_id": order_id, "line_no": line_no,
+         "description": products[line.sku].name, "quantity": line.quantity, "unit": products[line.sku].unit,
+         "unit_price": line.unit_price if line.unit_price is not None else products[line.sku].unit_price,
+         "product_id": products[line.sku].id}
+        for line_no, line in enumerate(lines, start=1)
+    ])
+    return order_id, number
+
+
+_PARTNER_VIEW = (SalesOrder.id, SalesOrder.number, SalesOrder.customer_reference, SalesOrder.status,
+                 SalesOrder.currency, SalesOrder.total, SalesOrder.rejection_reason, SalesOrder.created_at)
+
+
+def order_for_partner(connection: Connection, order_id: uuid.UUID, partner_id: uuid.UUID) -> dict | None:
+    """What a partner may see of its own order: number, status and total (current company)."""
+    row = connection.execute(
+        select(*_PARTNER_VIEW).where(SalesOrder.id == order_id, SalesOrder.partner_id == partner_id)).first()
+    return dict(row._mapping) if row else None
+
+
+def orders_for_partner(connection: Connection, partner_id: uuid.UUID, limit: int = 20) -> list[dict]:
+    """A partner's own recent orders (any channel), newest first."""
+    rows = connection.execute(select(*_PARTNER_VIEW).where(SalesOrder.partner_id == partner_id)
+                              .order_by(SalesOrder.created_at.desc()).limit(limit)).all()
+    return [dict(row._mapping) for row in rows]

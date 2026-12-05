@@ -58,6 +58,11 @@ class OrderForMatching:
         return self.status in INVOICEABLE_STATUSES
 
 
+def find_order_id(connection: Connection, number: str) -> uuid.UUID | None:
+    """The id of the current company's purchase order with this number (PO-2026-0001), if there is one."""
+    return connection.execute(select(PurchaseOrder.id).where(PurchaseOrder.number == number)).scalar_one_or_none()
+
+
 def get_order_for_matching(connection: Connection, po_id: uuid.UUID) -> OrderForMatching | None:
     """A purchase order of the current company with what was ordered and received per line (three-way match)."""
     order = connection.execute(
@@ -72,3 +77,13 @@ def get_order_for_matching(connection: Connection, po_id: uuid.UUID) -> OrderFor
         .where(PurchaseOrderLine.purchase_order_id == po_id).order_by(PurchaseOrderLine.line_no)
     ).all()
     return OrderForMatching(*order, lines={line.id: LineForMatching(*line) for line in lines})
+
+
+def open_orders_for_supplier(connection: Connection, partner_id: uuid.UUID) -> list[OrderForMatching]:
+    """The current company's purchase orders sent to this supplier that can still be billed, newest first."""
+    ids = connection.execute(
+        select(PurchaseOrder.id).where(PurchaseOrder.partner_id == partner_id,
+                                       PurchaseOrder.status.in_(INVOICEABLE_STATUSES))
+        .order_by(PurchaseOrder.created_at.desc()).limit(50)
+    ).scalars().all()
+    return [order for order in (get_order_for_matching(connection, po_id) for po_id in ids) if order is not None]

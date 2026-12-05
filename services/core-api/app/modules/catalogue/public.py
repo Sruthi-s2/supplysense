@@ -49,3 +49,9 @@ def change_stock(connection: Connection, changes: dict[uuid.UUID, Decimal]) -> N
     for product_id, delta in changes.items():
         connection.execute(update(Product).where(Product.id == product_id)
                            .values(stock_on_hand=Product.stock_on_hand + delta, updated_at=func.now()))
+
+
+def active_products(connection: Connection) -> list[ProductRef]:
+    """The current company's products that can be ordered, by SKU (what a customer's system may pick from)."""
+    rows = connection.execute(select(*_COLUMNS).where(Product.active.is_(True)).order_by(Product.sku)).all()
+    return [ProductRef(*row) for row in rows]

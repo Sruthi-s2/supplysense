@@ -7,6 +7,7 @@ import { AgentsPanel } from "@/components/agents/AgentsPanel";
 import { CompanySwitcher } from "@/components/CompanySwitcher";
 import { Logo } from "@/components/Logo";
 import { navigationFor, PLATFORM_NAVIGATION } from "@/components/navigation";
+import { PendingRequestsBadge } from "@/components/partners/PendingRequestsBadge";
 import { UserMenu } from "@/components/UserMenu";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -80,6 +81,7 @@ export function AppShell({ me }: { me: Me }) {
                         <item.icon aria-hidden="true" />
                         <span>{item.title}</span>
                       </SidebarMenuButton>
+                      {company && item.path === "partners" && <PendingRequestsBadge alias={company.alias} />}
                       {!target && item.path === undefined && <SidebarMenuBadge className="text-[10px] text-muted-foreground">Soon</SidebarMenuBadge>}
                     </SidebarMenuItem>
                   );

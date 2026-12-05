@@ -10,9 +10,9 @@ const EXCEPTION = {
   id: "si1", number: "SI-2026-0001", supplier_invoice_number: "INV-2026-0003", partner_id: "p1", supplier_name: "Ember Roasters",
   purchase_order_id: "po1", purchase_order_number: "PO-2026-0004", status: "exception", currency: "USD",
   invoice_date: "2026-11-20", due_date: "2026-12-04", invoice_total: "500.00", payable_total: "475.00", credited_amount: "0.00", amount_to_pay: "475.00", connected: true,
-  created_at: "2026-11-20T10:00:00Z",
+  channel: "supplysense", created_at: "2026-11-20T10:00:00Z",
 };
-const PAID = { ...EXCEPTION, id: "si2", number: "SI-2026-0002", supplier_name: "Dairy Fresh Co", status: "paid", connected: false,
+const PAID = { ...EXCEPTION, id: "si2", number: "SI-2026-0002", supplier_name: "Dairy Fresh Co", status: "paid", connected: false, channel: "api",
   invoice_total: "200.00", payable_total: "200.00", amount_to_pay: "200.00" };
 
 const INVOICE = {
@@ -66,6 +66,13 @@ describe("Supplier invoices", () => {
     expect(within(row).getByText("$475.00")).toBeInTheDocument();
     expect(within(row).getByText("Exception")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Enter invoice/ })).toBeInTheDocument();
+  });
+
+  it("shows where each bill came from", async () => {
+    mockServer(["ap"]);
+    renderAt("/c/corner/supplier-invoices");
+    expect(within((await screen.findByText("SI-2026-0001")).closest("tr")!).getByText("SupplySense")).toBeInTheDocument();
+    expect(within(screen.getByText("SI-2026-0002").closest("tr")!).getByText("Partner API")).toBeInTheDocument();
   });
 
   it("Matching opens on the exceptions", async () => {

@@ -163,3 +163,57 @@ def test_accepting_links_an_offline_partner_with_the_same_name(client, demo):
     corner = partners_of(client, demo, "corner", "maya")
     assert list(corner) == ["Ember Roasters (test)"]
     assert corner["Ember Roasters (test)"]["connection_status"] == "connected"
+
+
+# Emails ----------------------------------------------------------------------
+
+@pytest.fixture
+def outbox(monkeypatch):
+    """Captures connection emails instead of sending them."""
+    sent: list[dict] = []
+
+    def fake_send(**message):
+        sent.append(message)
+        return True
+
+    monkeypatch.setattr("app.modules.partners.notify.send_email", fake_send)
+    return sent
+
+
+def email_of(demo, person):
+    return f"{person}-{demo[person]}@test.example"
+
+
+def test_a_request_emails_only_the_receivers_owners_and_admins(client, demo, outbox):
+    assert invite(client, demo, message="Let's trade").status_code == 201
+    # Corner Cup: Maya is admin (and AP), Dana is AP only, so only Maya hears about it.
+    assert [m["to"] for m in outbox] == [email_of(demo, "maya")]
+    assert outbox[0]["subject"] == "Ember Roasters (test) wants to connect on SupplySense"
+    assert "Let's trade" in outbox[0]["body"] and "http" not in outbox[0]["body"]
+
+
+def test_accepting_and_declining_email_the_senders_owners_and_admins(client, demo, outbox):
+    maya = as_person(demo, "maya", "corner")
+    request_id = invite(client, demo).json()["id"]
+    outbox.clear()
+    assert client.post(f"{base(demo, 'corner')}/connections/{request_id}/accept", headers=maya).status_code == 200
+    # Ember: Priya is owner, Dana is AR only.
+    assert [(m["to"], m["subject"]) for m in outbox] == [
+        (email_of(demo, "priya"), "Corner Cup Cafes (test) accepted your connection request")]
+
+
+def test_declining_emails_the_sender(client, demo, outbox):
+    maya = as_person(demo, "maya", "corner")
+    request_id = invite(client, demo).json()["id"]
+    outbox.clear()
+    assert client.post(f"{base(demo, 'corner')}/connections/{request_id}/decline", headers=maya).status_code == 200
+    assert [(m["to"], m["subject"]) for m in outbox] == [
+        (email_of(demo, "priya"), "Corner Cup Cafes (test) declined your connection request")]
+
+
+def test_withdrawing_sends_no_email(client, demo, outbox):
+    request_id = invite(client, demo).json()["id"]
+    outbox.clear()
+    cancelled = client.post(f"{base(demo, 'ember')}/connections/{request_id}/cancel",
+                            headers=as_person(demo, "priya", "ember"))
+    assert cancelled.status_code == 200 and outbox == []

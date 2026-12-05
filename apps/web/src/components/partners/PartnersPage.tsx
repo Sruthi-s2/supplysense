@@ -1,9 +1,10 @@
-import { Archive, ArchiveRestore, Link2, MoreHorizontal, Pencil, Plus, Search, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Link2, MoreHorizontal, Pencil, Plug, Plus, Search, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { toast } from "sonner";
 
 import { ApiError, api, type ConnectionRequest, type Partner } from "@/api";
+import { ApiAccessDialog } from "@/components/partners/ApiAccessDialog";
 import { ConnectDialog } from "@/components/partners/ConnectDialog";
 import { ConnectionRequests } from "@/components/partners/ConnectionRequests";
 import { ConnectionBadge, RoleBadges } from "@/components/partners/badges";
@@ -36,6 +37,7 @@ export function PartnersPage() {
   const [editing, setEditing] = useState<Partner | null>(null);
   const [partnerDialog, setPartnerDialog] = useState(false);
   const [connectDialog, setConnectDialog] = useState(false);
+  const [apiAccess, setApiAccess] = useState<Partner | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -163,6 +165,9 @@ export function PartnersPage() {
                           <DropdownMenuItem onSelect={() => { setEditing(partner); setPartnerDialog(true); }}>
                             <Pencil aria-hidden="true" /> Edit
                           </DropdownMenuItem>
+                          {partner.connection_status === "offline" && partner.status === "active" && (
+                            <DropdownMenuItem onSelect={() => setApiAccess(partner)}><Plug aria-hidden="true" /> API access</DropdownMenuItem>
+                          )}
                           {partner.status === "active" ? (
                             <DropdownMenuItem onSelect={() => setArchived(partner, true)}><Archive aria-hidden="true" /> Archive</DropdownMenuItem>
                           ) : (
@@ -180,6 +185,7 @@ export function PartnersPage() {
       </Card>
 
       <PartnerDialog alias={alias} partner={editing} open={partnerDialog} onOpenChange={setPartnerDialog} onSaved={load} />
+      <ApiAccessDialog alias={alias} partner={apiAccess} onOpenChange={(open) => !open && setApiAccess(null)} />
       <ConnectDialog alias={alias} open={connectDialog} onOpenChange={setConnectDialog} onSent={load} />
     </div>
   );

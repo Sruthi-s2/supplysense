@@ -107,6 +107,7 @@ def create_invoice(company: CompanyContext, data: SupplierInvoiceIn) -> Supplier
             "invoice_date": data.invoice_date,
             "due_date": data.due_date or data.invoice_date + timedelta(days=terms),
             "notes": data.notes,
+            "channel": data.channel,
             "created_by": company.principal.user_id,
         }, lines)
         savepoint.commit()

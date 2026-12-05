@@ -9,16 +9,17 @@
 
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
-from sqlalchemy import Connection, func, update
+from sqlalchemy import Connection, func, select, update
+from sqlalchemy.exc import IntegrityError
 
-from app.modules.partners.public import find_connected_partner
+from app.modules.partners.public import find_connected_partner, get_partner
 from app.modules.payables import repositories
 from app.modules.payables.matching import amount_to_pay, rematch
 from app.modules.payables.models import SupplierInvoice
-from app.modules.purchasing.public import get_order_for_matching
+from app.modules.purchasing.public import find_order_id, get_order_for_matching
 from app.shared.tenancy import on_behalf_of
 
 
@@ -73,6 +74,7 @@ def receive_customer_invoice(connection: Connection, buyer_company_id: uuid.UUID
             "notes": invoice.notes,
             "source_company_id": invoice.seller_company_id,
             "source_invoice_id": invoice.invoice_id,
+            "channel": "supplysense",
         }, [{"purchase_order_line_id": line.purchase_order_line_id, "description": line.description,
              "quantity": line.quantity, "unit": line.unit, "unit_price": line.unit_price} for line in invoice.lines])
         return rematch(connection, created.id)
@@ -137,3 +139,94 @@ def apply_credit(connection: Connection, buyer_company_id: uuid.UUID, invoice_id
         connection.execute(update(SupplierInvoice).where(SupplierInvoice.id == invoice_id)
                            .values(credited_amount=credit, updated_at=func.now()))
         rematch(connection, invoice_id)
+
+
+# Invoices from a supplier's own system (partner API) -------------------------------
+
+class AlreadyRecorded(ValueError):
+    """The supplier sent an invoice number it had already sent."""
+
+
+@dataclass(frozen=True)
+class ApiInvoiceLine:
+    line_no: int          # the line on our purchase order
+    quantity: Decimal
+    unit_price: Decimal
+
+
+def receive_api_invoice(connection: Connection, *, company_id: uuid.UUID, partner_id: uuid.UUID, purchase_order_number: str,
+                        invoice_number: str, invoice_date: date, due_date: date | None, notes: str | None,
+                        lines: list[ApiInvoiceLine]) -> tuple[uuid.UUID, str, str]:
+    """A bill sent by a supplier's own system against one of our purchase orders.
+
+    It becomes a supplier invoice that is matched at once (three-way match) and waits for AP to approve, exactly
+    like one typed in. Runs with the buying company as the context (from the API key). Raises LookupError if the
+    PO is not one of ours to this supplier, ValueError (AlreadyRecorded for a repeat) with a message safe to show.
+    Returns (id, our number, status).
+    """
+    supplier = get_partner(connection, partner_id)
+    if supplier is None or not supplier.active or not supplier.is_supplier:
+        raise ValueError("You are not set up as a supplier of this company")
+    if supplier.connected:
+        raise ValueError("You are connected on SupplySense: send invoices there instead")
+    po_id = find_order_id(connection, purchase_order_number)
+    order = get_order_for_matching(connection, po_id) if po_id else None
+    if order is None or order.partner_id != partner_id:
+        raise LookupError(f"No purchase order {purchase_order_number} was sent to you")
+    if not order.invoiceable:
+        raise ValueError(f"{order.number} is not open for invoicing")
+
+    by_line_no = {line.line_no: line for line in order.lines.values()}
+    rows = []
+    for line in lines:
+        po_line = by_line_no.get(line.line_no)
+        if po_line is None:
+            raise ValueError(f"Line {line.line_no} is not on {order.number}")
+        rows.append({"purchase_order_line_id": po_line.id, "description": po_line.description,
+                     "quantity": line.quantity, "unit": po_line.unit, "unit_price": line.unit_price})
+
+    savepoint = connection.begin_nested()
+    try:
+        created = repositories.create_invoice(connection, {
+            "company_id": company_id,
+            "number": repositories.next_number(connection),
+            "supplier_invoice_number": invoice_number.strip(),
+            "partner_id": partner_id,
+            "supplier_name": order.supplier_name,
+            "purchase_order_id": order.id,
+            "purchase_order_number": order.number,
+            "currency": order.currency,
+            "invoice_date": invoice_date,
+            "due_date": due_date or invoice_date + timedelta(days=supplier.payment_terms_days),
+            "notes": notes,
+            "channel": "api",
+        }, rows)
+        savepoint.commit()
+    except IntegrityError as error:
+        savepoint.rollback()
+        if "uq_supplier_invoices_supplier_number" in str(error):
+            raise AlreadyRecorded(f"Invoice {invoice_number} was already received") from None
+        if "due_after_invoice" in str(error):
+            raise ValueError("The due date cannot be before the invoice date") from None
+        raise
+    return created.id, created.number, rematch(connection, created.id)
+
+
+_PARTNER_VIEW = (SupplierInvoice.id, SupplierInvoice.number, SupplierInvoice.supplier_invoice_number,
+                 SupplierInvoice.purchase_order_number, SupplierInvoice.status, SupplierInvoice.currency,
+                 SupplierInvoice.invoice_total, SupplierInvoice.paid_amount, SupplierInvoice.rejection_reason,
+                 SupplierInvoice.created_at)
+
+
+def invoice_for_partner(connection: Connection, invoice_id: uuid.UUID, partner_id: uuid.UUID) -> dict | None:
+    """What a supplier may see of its own invoice: our number, status and what will be paid (current company)."""
+    row = connection.execute(select(*_PARTNER_VIEW).where(SupplierInvoice.id == invoice_id,
+                                                          SupplierInvoice.partner_id == partner_id)).first()
+    return dict(row._mapping) if row else None
+
+
+def invoices_for_partner(connection: Connection, partner_id: uuid.UUID, limit: int = 20) -> list[dict]:
+    """A supplier's own recent invoices (any channel), newest first."""
+    rows = connection.execute(select(*_PARTNER_VIEW).where(SupplierInvoice.partner_id == partner_id)
+                              .order_by(SupplierInvoice.created_at.desc()).limit(limit)).all()
+    return [dict(row._mapping) for row in rows]

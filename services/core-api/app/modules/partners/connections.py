@@ -12,6 +12,7 @@ from sqlalchemy import Connection, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.modules.companies.public import CompanyCard, company_cards, find_company_card
+from app.modules.partners import notify
 from app.modules.partners.models import ConnectionRequest, Partner
 from app.modules.partners.schemas import CompanyCardOut, ConnectionAccept, ConnectionCreate, ConnectionOut
 from app.modules.partners.services import MANAGE_ROLES
@@ -61,6 +62,11 @@ def _out(our_id: uuid.UUID, request, cards: dict[uuid.UUID, CompanyCard]) -> Con
         created_at=request.created_at,
         responded_at=request.responded_at,
     )
+
+
+def _our_name(company: CompanyContext) -> str:
+    card = company_cards(company.connection, {company.company_id}).get(company.company_id)
+    return card.name if card else "A company"
 
 
 def _one(company: CompanyContext, request_id: uuid.UUID):
@@ -121,6 +127,7 @@ def send_request(company: CompanyContext, data: ConnectionCreate) -> ConnectionO
             ).returning(*REQUEST)).one()
     except IntegrityError as error:
         raise _conflict(error, target.name) from error
+    notify.request_received(db, to_company_id=target.company_id, from_name=_our_name(company), message=data.message)
     return _out(company.company_id, request, {target.company_id: target})
 
 
@@ -186,6 +193,7 @@ def accept_request(company: CompanyContext, request_id: uuid.UUID, data: Connect
                            .values(connection_status="connected", updated_at=func.now()))
     except IntegrityError as error:
         raise _conflict(error, sender.name) from error
+    notify.request_answered(db, to_company_id=sender.company_id, by_name=_our_name(company), accepted=True)
     return _out(company.company_id, request, {sender.company_id: sender})
 
 
@@ -195,6 +203,8 @@ def decline_request(company: CompanyContext, request_id: uuid.UUID) -> Connectio
     request = _answer(company.connection, request.id, "declined", company)
     with on_behalf_of(company.connection, request.from_company_id):
         _back_to_offline(company.connection, request.from_partner_id)
+    notify.request_answered(company.connection, to_company_id=request.from_company_id,
+                            by_name=_our_name(company), accepted=False)
     return _out(company.company_id, request, company_cards(company.connection, {request.from_company_id}))
 
 

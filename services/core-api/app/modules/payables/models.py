@@ -93,7 +93,8 @@ class SupplierInvoice(Base):
         CheckConstraint("due_date >= invoice_date", name="due_after_invoice"),
         CheckConstraint("credited_amount >= 0 AND credited_amount <= invoice_total", name="credit_within_total"),
         CheckConstraint("(source_company_id IS NULL) = (source_invoice_id IS NULL)", name="source_complete"),
-        CheckConstraint("created_by IS NOT NULL OR source_invoice_id IS NOT NULL", name="has_origin"),
+        CheckConstraint("created_by IS NOT NULL OR source_invoice_id IS NOT NULL OR channel = 'api'", name="has_origin"),
+        CheckConstraint("channel IN ('supplysense', 'api', 'email', 'manual')", name="channel_allowed"),
         Index(None, "company_id", "status"),
         Index(None, "purchase_order_id"),
         {"schema": SCHEMA},
@@ -119,6 +120,8 @@ class SupplierInvoice(Base):
     # Set when the invoice came from a connected supplier's SupplySense invoice (both or neither).
     source_company_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     source_invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    # supplysense (a connected supplier's invoice), api (the partner API), email (Document inbox) or manual
+    channel: Mapped[str] = mapped_column(String(20), server_default="manual")
     created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     approved_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

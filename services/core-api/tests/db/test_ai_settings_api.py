@@ -17,6 +17,8 @@ def platform_admin(demo):
 def test_cloud_ai_needs_the_platform_and_the_owner(client, setup):
     priya, maya = as_person(setup, "priya", "ember"), as_person(setup, "maya", "ember")
     settings = f"{base(setup, 'ember')}/ai-settings"
+    # Start from "not available" whatever the local database says (the demo turns it on); rolled back after the test.
+    ok(client.put("/platform/ai-settings", json={"cloud_enabled": False}, headers=platform_admin(setup)))
 
     start = ok(client.get(settings, headers=priya))
     assert (start["use_cloud"], start["cloud_opt_in"], start["can_change"]) == (False, False, True)

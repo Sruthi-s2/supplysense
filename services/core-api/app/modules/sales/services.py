@@ -120,6 +120,7 @@ def create_order(company: CompanyContext, data: SalesOrderIn) -> SalesOrderOut:
         "customer_name": customer.name,
         "customer_reference": data.customer_reference,
         "status": "accepted",
+        "channel": data.channel,
         "currency": customer.currency,
         "requested_date": data.requested_date,
         "notes": data.notes,

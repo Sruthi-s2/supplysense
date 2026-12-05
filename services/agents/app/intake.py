@@ -217,7 +217,7 @@ def create(api: CoreApi, kind: str, draft: dict, note: str) -> dict:
             raise CoreApiError(422, "The invoice number or date could not be read: enter it from Supplier invoices.")
         body = {"purchase_order_id": draft["purchase_order_id"],
                 "supplier_invoice_number": read["supplier_invoice_number"], "invoice_date": read["invoice_date"],
-                "due_date": read.get("due_date"), "notes": note,
+                "due_date": read.get("due_date"), "notes": note, "channel": "email",
                 "lines": [{"purchase_order_line_id": l["purchase_order_line_id"], "quantity": l["quantity"],
                            "unit_price": l["unit_price"]} for l in draft["lines"]]}
         made = api.post("/supplier-invoices", body)
@@ -229,7 +229,8 @@ def create(api: CoreApi, kind: str, draft: dict, note: str) -> dict:
     lines = [{k: l[k] for k in ("product_id", "description", "quantity", "unit", "unit_price")} for l in draft["lines"]]
     if kind == "sales_order":
         body = {"partner_id": draft["partner_id"], "customer_reference": draft.get("reference"),
-                "requested_date": draft.get("requested_date"), "notes": note, "lines": lines}
+                "requested_date": draft.get("requested_date"), "notes": note, "lines": lines,
+                "channel": "email"}  # shown as "Email" in Sales orders
         made = api.post("/sales-orders", body)
         return {"id": made.get("id"), "number": made.get("number"), "path": f"sales-orders/{made.get('id', '')}"}
     body = {"partner_id": draft["partner_id"], "expected_date": draft.get("requested_date"), "notes": note,

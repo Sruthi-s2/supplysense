@@ -17,10 +17,11 @@ import app.modules.payables.models  # noqa: F401
 import app.modules.disputes.models  # noqa: F401
 import app.modules.collections.models  # noqa: F401
 import app.modules.catalogue.models  # noqa: F401
+import app.modules.partner_api.models  # noqa: F401
 from app.shared.models import Base
 
 VERSION_SCHEMA = "core_migrations"
-MODULE_SCHEMAS = {"companies", "partners", "purchasing", "sales", "payables", "disputes", "collections", "catalogue"}  # add each new module's schema here
+MODULE_SCHEMAS = {"companies", "partners", "purchasing", "sales", "payables", "disputes", "collections", "catalogue", "partner_api"}  # add each new module's schema here
 
 if context.config.config_file_name:
     fileConfig(context.config.config_file_name)  # logging settings from alembic.ini

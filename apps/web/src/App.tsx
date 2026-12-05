@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation } from "react-router";
 
 import { ApiError, api, lastCompany, type Me } from "@/api";
 import { AppShell } from "@/components/AppShell";
@@ -10,6 +10,7 @@ import { CataloguePage } from "@/components/catalogue/CataloguePage";
 import { StudioPage } from "@/components/agents/StudioPage";
 import { IntakePage } from "@/components/agents/IntakePage";
 import { LandingPage } from "@/components/landing/LandingPage";
+import { PartnerPortal } from "@/components/partner-portal/PartnerPortal";
 import { AiSettingsPage, CompaniesPage, DemoRequestsPage } from "@/components/platform/PlatformPages";
 import { TeamPage } from "@/components/team/TeamPage";
 import { CollectionsPage } from "@/components/collections/CollectionsPage";
@@ -35,6 +36,13 @@ type State =
   | { kind: "error"; message: string };
 
 export function App() {
+  // The partner demo page plays a partner's own system: it uses the partner's API key, never a SupplySense sign-in.
+  const { pathname } = useLocation();
+  if (pathname === "/partner-portal" || pathname.startsWith("/partner-portal/")) return <PartnerPortal />;
+  return <SignedInApp />;
+}
+
+function SignedInApp() {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {

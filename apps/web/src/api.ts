@@ -94,6 +94,33 @@ export interface ConnectionRequest {
   status: "pending" | "accepted" | "declined" | "cancelled";
   message: string | null;
   created_at: string;
+  responded_at?: string | null;
+}
+
+// Partner API keys (a partner's own system sends orders or invoices) --------------
+
+export type ApiScope = "orders:write" | "invoices:write" | "read";
+
+export interface ApiKey {
+  id: string;
+  prefix: string;
+  scopes: ApiScope[];
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  created_at: string;
+  active: boolean;
+}
+
+export interface ApiKeyCreated extends ApiKey {
+  key: string; // shown once
+}
+
+export interface ApiCall {
+  method: string;
+  path: string;
+  status_code: number;
+  created_at: string;
 }
 
 // Catalogue ---------------------------------------------------------------------
@@ -210,6 +237,10 @@ export interface SOLine {
   amount: string;
 }
 
+// Where a document came from: a connected company on SupplySense, a partner's own system (partner API),
+// the Document inbox (email or upload), or typed in by a person.
+export type Channel = "supplysense" | "api" | "email" | "manual";
+
 export interface SalesOrderSummary {
   id: string;
   number: string;
@@ -222,6 +253,7 @@ export interface SalesOrderSummary {
   requested_date: string | null;
   total: string;
   connected: boolean; // arrived from the customer's purchase order on SupplySense
+  channel: Channel;
   created_at: string;
 }
 
@@ -410,6 +442,7 @@ export interface SupplierInvoiceSummary {
   credited_amount: string; // credit note agreed in a dispute
   amount_to_pay: string;   // payable total, but never more than the bill after the credit
   connected: boolean;
+  channel: Channel;
   created_at: string;
 }
 
@@ -476,6 +509,14 @@ export const api = {
     request<ConnectionRequest>("POST", `${company(alias)}/connections`, data),
   answer: (alias: string, id: string, action: "accept" | "decline" | "cancel") =>
     request<ConnectionRequest>("POST", `${company(alias)}/connections/${id}/${action}`),
+
+  apiKeys: (alias: string, partnerId: string) => getJson<ApiKey[]>(`${company(alias)}/partners/${partnerId}/api-keys`),
+  createApiKey: (alias: string, partnerId: string) =>
+    request<ApiKeyCreated>("POST", `${company(alias)}/partners/${partnerId}/api-keys`, {}),
+  revokeApiKey: (alias: string, partnerId: string, keyId: string) =>
+    request<ApiKey>("POST", `${company(alias)}/partners/${partnerId}/api-keys/${keyId}/revoke`),
+  apiCalls: (alias: string, partnerId: string) =>
+    getJson<ApiCall[]>(`${company(alias)}/partners/${partnerId}/api-keys/calls`),
 
   products: (alias: string, includeInactive = false) =>
     getJson<Product[]>(`${company(alias)}/products${includeInactive ? "?include_inactive=true" : ""}`),
