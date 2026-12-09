@@ -14,6 +14,28 @@ decide. Master's in Artificial Intelligence capstone, Kent State University · S
 
 Everything runs locally with one Docker Compose command.
 
+## Screenshots
+
+| | |
+| --- | --- |
+| **Agent Studio: ask an agent**<br>The Collections agent ranks who to chase first and shows every step and tool call. It changes nothing without approval. | **Onboarding a company**<br>No self sign-up: the platform admin onboards a business from its demo request, and the owner gets an invitation. |
+| ![Agent Studio](docs/screenshots/agent_studio.png) | ![Onboarding](docs/screenshots/onboarding.png) |
+| **Sales orders from every source**<br>One list with a Source column: SupplySense, Partner API, Email, Typed in. Each waits in *To approve*. | **Document inbox**<br>The Document agent reads emailed PDFs and Excel files into drafts; a person approves them. |
+| ![Sales orders](docs/screenshots/sales_orders.png) | ![Document inbox](docs/screenshots/document_inbox.png) |
+| **Collections with late-payment risk**<br>Invoices ranked by the ML model, each with a plain reason. | **Partner API access**<br>Keys shown once, stored as a hash, scoped, with an audit log of every call. |
+| ![Collections](docs/screenshots/collections.png) | ![API key](docs/screenshots/api_key.png) |
+| **A partner's own system (demo page)**<br>Sends an order through the Partner API and sees its status. | **Disputes between buyer and seller**<br>The seller proposes a credit; the buyer decides. |
+| ![Partner portal](docs/screenshots/partner_portal.png) | ![Disputes](docs/screenshots/disputes.png) |
+| **Purchase orders** | **Catalogue and stock** |
+| ![Purchase orders](docs/screenshots/purchase_orders.png) | ![Catalogue](docs/screenshots/catalogue.png) |
+| **Team and roles** | **Platform admin: companies** |
+| ![Team and roles](docs/screenshots/team_roles.png) | ![Companies](docs/screenshots/companies.png) |
+| **Platform admin: cloud AI is opt-in** | **Grafana: operations and AI agents** |
+| ![Admin console](docs/screenshots/admin_console.png) | ![Grafana](docs/screenshots/grafana.png) |
+| **Grafana: AI agents and human-in-the-loop** | **Keycloak: one organization per company** |
+| ![Grafana AI agents](docs/screenshots/grafana_agents.png) | ![Keycloak](docs/screenshots/keycloak.png) |
+
+
 ---
 
 ## Quick start (about 20 minutes, most of it downloads)
