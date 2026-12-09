@@ -430,9 +430,10 @@ def insert_sales_order(cursor, company_id, customer_id, customer_name, reference
     shipped = status in ("shipped", "invoiced")
     cursor.execute(
         "INSERT INTO sales.sales_orders (company_id, number, partner_id, customer_name, customer_reference, status, "
-        "currency, order_date, requested_date, notes, source_company_id, source_purchase_order_id, created_by, "
+        "currency, order_date, requested_date, notes, source_company_id, source_purchase_order_id, channel, created_by, "
         "decided_by, decided_at, shipped_at) VALUES (%(c)s, sales.next_number('SO'), %(p)s, %(n)s, %(ref)s, "
-        "%(status)s, %(cur)s, %(date)s, %(req)s, %(notes)s, %(src_c)s, %(src_po)s, %(by)s, %(dec)s, "
+        "%(status)s, %(cur)s, %(date)s, %(req)s, %(notes)s, %(src_c)s, %(src_po)s, "
+        "CASE WHEN %(src_po)s::uuid IS NULL THEN 'manual' ELSE 'supplysense' END, %(by)s, %(dec)s, "
         "CASE WHEN %(decided)s::bool THEN %(date)s::date + 1 END, "
         "CASE WHEN %(shipped)s::bool THEN %(date)s::date + 2 END) RETURNING id, number",
         {"c": company_id, "p": customer_id, "n": customer_name, "ref": reference, "status": status, "cur": currency,
@@ -540,10 +541,10 @@ def insert_supplier_invoice(cursor, company_id, their_number, partner_id, suppli
     cursor.execute(
         "INSERT INTO payables.supplier_invoices (company_id, number, supplier_invoice_number, partner_id, supplier_name, "
         "purchase_order_id, purchase_order_number, currency, invoice_date, due_date, created_by, source_company_id, "
-        "source_invoice_id) VALUES (%s, payables.next_number('SI'), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
-        "RETURNING id",
+        "source_invoice_id, channel) VALUES (%s, payables.next_number('SI'), %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, "
+        "CASE WHEN %s::uuid IS NULL THEN 'manual' ELSE 'supplysense' END) RETURNING id",
         (company_id, their_number, partner_id, supplier_name, po_id, po_number, currency, invoice_date, due_date,
-         created_by, *source),
+         created_by, *source, source[1]),
     )
     return cursor.fetchone()[0]
 

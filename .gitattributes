@@ -1,2 +1,7 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Left out of the source zip (git archive --worktree-attributes): early planning notes
+# that describe ideas, not what was built.
+ai/README.md export-ignore
+docs/weekly-log.md export-ignore
