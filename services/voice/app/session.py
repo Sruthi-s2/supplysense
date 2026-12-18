@@ -21,7 +21,8 @@ the person's token) -> the answer spoken sentence by sentence.
 Barge-in: if the person starts speaking while the assistant talks, speech stops at once (audio_stop) and the new
 utterance is handled. If they speak while the agent is still thinking, that reply is shown on screen but not spoken.
 
-The transport (the gateway's WebSocket, step 1c) only calls start / speech_start / audio / speech_end / close.
+The transport (main.py's /v1/session WebSocket, reached only through the gateway's /voice/ws) calls start /
+speech_start / audio / speech_end / close, and set_token when the gateway has refreshed the person's access token.
 Nothing said in the call is logged or stored here.
 """
 
@@ -102,6 +103,11 @@ class VoiceSession:
         # AI disclosure first, every call (voice plan): who is speaking and that it is an AI.
         await self._say(f"Hi, I'm {name}, SupplySense's AI assistant. You're talking to an AI, and the call audio "
                         f"isn't recorded. How can I help?")
+
+    def set_token(self, token: str) -> None:
+        """A fresh access token from the gateway (tokens last minutes; a call can last longer)."""
+        if token:
+            self._token = token
 
     async def speech_start(self) -> None:
         if self._closed:

@@ -63,6 +63,11 @@ class Settings(BaseSettings):
     core_api_url: str = "http://core-api:8000"
     agent_timeout_seconds: float = 120.0  # an agent run can take a while on the local model
 
+    # Live call limits: one audio frame from the browser at most this big (1 s of 16 kHz 16-bit audio), one control
+    # message at most this long.
+    max_frame_bytes: int = 32_000
+    max_message_chars: int = 4_096
+
     # Limits: one utterance is at most this long, and an uploaded file at most this big.
     max_utterance_seconds: float = 30.0
     max_upload_bytes: int = 10_000_000

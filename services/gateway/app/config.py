@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     core_api_url: str = "http://localhost:8001"
     # The AI agents service (ADR 0004, 0005); it only ever acts with the signed-in person's own token.
     agents_url: str = "http://localhost:8003"
+    # The voice service (live calls). Only the gateway connects to it, with this shared secret and the person's token.
+    voice_url: str = "ws://localhost:8002"
+    voice_internal_token: str = ""
+    voice_max_call_seconds: int = 1800     # a call ends after 30 minutes
+    voice_check_seconds: int = 30          # how often a call re-checks the login and refreshes the token
     # The built web app (nginx). Every address that is not /auth, /api or /health is fetched from here.
     web_url: str = "http://localhost:3000"
     # Other pages allowed to send changes (comma separated), e.g. the Vite dev server http://localhost:5173.

@@ -5,26 +5,33 @@ are for testing each piece; a live call is a VoiceSession (app.session), reached
 step 1c.
 """
 
+import asyncio
 import hmac
+import json
 import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 
 import numpy as np
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from app.agent import AgentClient, get_agent_client
 from app.asr import Transcriber, get_transcriber
 from app.audio import AudioError, duration_seconds, to_samples
 from app.config import settings
 from app.metrics import instrument
 from app.names import resolve
+from app.session import VoiceSession
 from app.speech_text import sentences
 from app.tts import Speaker, get_speaker, to_wav
 
 log = logging.getLogger("voice")
+COMPANY = re.compile(r"[a-z0-9][a-z0-9-]{0,99}")
+THREAD = re.compile(r"[A-Za-z0-9-]{1,36}")
 
 
 @asynccontextmanager
@@ -138,3 +145,75 @@ async def speak(data: SpeakIn, speaker: Speaker = Depends(get_speaker)) -> Respo
         audio += [await run_in_threadpool(speaker.speak, part), pause]
     return Response(to_wav(np.concatenate(audio), speaker.sample_rate), media_type="audio/wav",
                     headers={"X-Sentences": str(len(parts))})
+
+
+@app.websocket("/v1/session")
+async def call(ws: WebSocket, company: str = "", thread_id: str | None = None,
+               transcriber: Transcriber = Depends(get_transcriber), speaker: Speaker = Depends(get_speaker),
+               agent: AgentClient = Depends(get_agent_client)) -> None:
+    """One live call. Only the gateway connects here: it has checked the person's login and the page's origin, and
+    sends X-Internal-Token plus the person's access token. Frames from the gateway:
+        binary                               16 kHz mono 16-bit PCM audio while the person speaks
+        {"type": "speech_start" | "speech_end" | "hangup"}   from the browser's VAD / call screen
+        {"type": "auth", "access_token": ...}               a refreshed token (the gateway only, never the browser)
+    Frames back: see app.session."""
+    internal = ws.headers.get("x-internal-token", "")
+    bearer = ws.headers.get("authorization", "")
+    if not settings.internal_token or not hmac.compare_digest(internal, settings.internal_token) \
+            or not bearer.startswith("Bearer ") or not COMPANY.fullmatch(company) \
+            or (thread_id is not None and not THREAD.fullmatch(thread_id)):
+        await ws.close(code=1008)  # before accept: the connection is refused (HTTP 403)
+        return
+    await ws.accept()
+    if not transcriber.ready() or not speaker.ready():
+        await ws.send_json({"type": "error", "status": 503, "message": "Voice is still starting. Try again in a minute."})
+        await ws.close(code=1013)
+        return
+
+    lock = asyncio.Lock()  # several tasks of the session send; one frame at a time on the socket
+
+    async def send(message) -> None:
+        async with lock:
+            if isinstance(message, bytes):
+                await ws.send_bytes(message)
+            else:
+                await ws.send_json(message)
+
+    session = VoiceSession(company=company, token=bearer.removeprefix("Bearer "), send=send,
+                           transcriber=transcriber, speaker=speaker, agent=agent, config=settings,
+                           thread_id=thread_id)
+    starting = asyncio.create_task(session.start())  # the greeting plays while frames keep coming in (barge-in)
+    try:
+        while True:
+            message = await ws.receive()
+            if message["type"] == "websocket.disconnect":
+                break
+            if message.get("bytes") is not None:
+                if len(message["bytes"]) <= settings.max_frame_bytes:
+                    await session.audio(message["bytes"])
+                continue
+            text = message.get("text") or ""
+            if len(text) > settings.max_message_chars:
+                continue
+            try:
+                event = json.loads(text)
+            except ValueError:
+                continue
+            kind = event.get("type") if isinstance(event, dict) else None
+            if kind == "speech_start":
+                await session.speech_start()
+            elif kind == "speech_end":
+                await session.speech_end()
+            elif kind == "auth":
+                session.set_token(str(event.get("access_token") or ""))
+            elif kind == "hangup":
+                break
+    except Exception:
+        log.exception("voice call failed company=%s", company)  # never what was said, only that it failed
+    finally:
+        starting.cancel()
+        await session.close()
+        try:
+            await ws.close()
+        except RuntimeError:
+            pass  # already closed by the other side

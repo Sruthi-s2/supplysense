@@ -11,10 +11,11 @@ Nothing here decides what the agents may do: the agents and the core API still c
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import httpx2
 
-from app.config import Settings
+from app.config import Settings, settings
 
 
 class AgentError(Exception):
@@ -73,3 +74,9 @@ class AgentClient:
         data = response.json()
         return AgentReply(thread_id=data["thread_id"], status=data["status"], answer=data.get("answer"),
                           approval=data.get("approval"), raw=data)
+
+
+@lru_cache
+def get_agent_client() -> AgentClient:
+    """One HTTP connection pool for the whole process. Tests replace it with a fake."""
+    return AgentClient(httpx2.Client(), settings)

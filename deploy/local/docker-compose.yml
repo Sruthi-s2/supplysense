@@ -138,8 +138,7 @@ services:
 
   voice:
     # Voice service (services/voice): speech-to-text (faster-whisper), text-to-speech (Kokoro) and the live call
-    # session. The agents only get text from it. Port 8002 is published for testing with curl; it goes once the
-    # gateway's /voice/ws (step 1c) is the only way in.
+    # session. The agents only get text from it. Browsers reach it only through the gateway's /voice/ws.
     build: ../../services/voice
     image: supplysense/voice:local
     environment:
@@ -153,7 +152,7 @@ services:
     volumes:
       - voice-models:/models   # speech models, downloaded on first start and kept between restarts
     ports:
-      - "8002:8000"   # http://localhost:8002 (testing only, see above)
+      - "127.0.0.1:8002:8000"   # curl tests from this Mac only (not reachable from other machines)
     mem_limit: 3g     # Whisper small (int8) ~1 GB + Kokoro (int8) ~0.3 GB; the limit stops it starving the others
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -238,6 +237,9 @@ services:
       GATEWAY_REDIS_URL: redis://redis:6379/0
       GATEWAY_CORE_API_URL: http://core-api:8000
       GATEWAY_AGENTS_URL: http://agents:8000
+      # Live voice calls (/voice/ws) are relayed to the voice service with this shared secret
+      GATEWAY_VOICE_URL: ws://voice:8000
+      GATEWAY_VOICE_INTERNAL_TOKEN: ${VOICE_INTERNAL_TOKEN:?Add VOICE_INTERNAL_TOKEN to deploy/local/.env}
       GATEWAY_WEB_URL: http://web:8080
       GATEWAY_EXTRA_ORIGINS: http://localhost:5173   # Vite dev server (apps/web, npm run dev)
       # "Try the live demo" on the landing page: the read-only demo account (scripts/dev/seed_demo_visitor.py).
@@ -255,6 +257,8 @@ services:
       core-api:
         condition: service_healthy
       agents:
+        condition: service_started
+      voice:
         condition: service_started
       keycloak:
         condition: service_started
