@@ -136,6 +136,31 @@ services:
       timeout: 3s
       retries: 5
 
+  voice:
+    # Voice service (services/voice): speech-to-text (faster-whisper), text-to-speech (Kokoro) and the live call
+    # session. The agents only get text from it. Port 8002 is published for testing with curl; it goes once the
+    # gateway's /voice/ws (step 1c) is the only way in.
+    build: ../../services/voice
+    image: supplysense/voice:local
+    environment:
+      VOICE_INTERNAL_TOKEN: ${VOICE_INTERNAL_TOKEN:?Add VOICE_INTERNAL_TOKEN to deploy/local/.env}
+      VOICE_ASR_MODEL: ${VOICE_ASR_MODEL:-small}
+      VOICE_ASR_CPU_THREADS: "4"
+      VOICE_TTS_VOICE: ${VOICE_TTS_VOICE:-af_heart}
+      VOICE_AGENT_NAME: ${VOICE_AGENT_NAME:-Wuba}
+      VOICE_AGENTS_URL: http://agents:8000      # a call's questions go to the same agents as the chat
+      VOICE_CORE_API_URL: http://core-api:8000  # partner names, read with the caller's own token
+    volumes:
+      - voice-models:/models   # speech models, downloaded on first start and kept between restarts
+    ports:
+      - "8002:8000"   # http://localhost:8002 (testing only, see above)
+    mem_limit: 3g     # Whisper small (int8) ~1 GB + Kokoro (int8) ~0.3 GB; the limit stops it starving the others
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   agents:
     # AI agents (ADR 0004, 0005): a LangGraph supervisor with specialist agents, on the local Qwen model (Ollama on
     # your Mac) or a cloud model when cloud AI is switched on. No published port: reached through the gateway
@@ -246,3 +271,4 @@ volumes:
   redisdata:
   prometheus-data:
   grafana-data:
+  voice-models:

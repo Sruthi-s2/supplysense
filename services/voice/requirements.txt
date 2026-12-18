@@ -1,0 +1,14 @@
+fastapi==0.165.0
+uvicorn[standard]==0.54.0
+pydantic-settings==2.16.3
+numpy==2.5.5
+prometheus-client==0.26.0
+faster-whisper==1.2.1
+# faster-whisper 1.2.1 breaks with PyAV 19 (decode_audio passes a removed argument): keep PyAV at 18.x for now.
+av==18.1.1
+# Text-to-speech: Kokoro-82M on ONNX Runtime (already installed by faster-whisper), espeak-ng bundled; no PyTorch.
+kokoro-onnx==0.6.1
+# Company names by sound (Metaphone) and spelling (Jaro-Winkler).
+jellyfish==1.3.0
+# Calls to the agents and the core API, like the other services.
+httpx2==2.16.2
